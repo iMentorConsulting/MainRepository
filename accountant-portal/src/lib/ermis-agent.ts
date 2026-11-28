@@ -30,7 +30,9 @@ const MAX_RESPONSE_TOKENS = 1_000
 
 // Hard per-conversation token budget (input+output, cumulative across turns)
 // to prevent runaway/abusive Claude spend on a single business+program chat.
-export const MAX_CONVERSATION_TOKENS = 300_000
+// Raised from 300k: the program documents now ride along on every turn, so a conversation
+// burns ~60–100k tokens per turn when the prompt cache has expired between slow replies.
+export const MAX_CONVERSATION_TOKENS = 1_200_000
 // Cap on program-document text given to Ερμής per conversation (same as the admin ask tool).
 const ERMIS_ATTACHMENT_MAX_CHARS = 120_000
 
