@@ -9,7 +9,8 @@
     "prisma:migrate": "prisma migrate deploy",
     "prisma:generate": "prisma generate",
     "seed": "ts-node --compiler-options '{\"module\":\"CommonJS\"}' prisma/seed.ts",
-    "test:kad": "ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/test-kad-matching.ts"
+    "test:kad": "ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/test-kad-matching.ts",
+    "test:ermis": "ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/ermis-golden.ts"
   },
   "prisma": {
     "seed": "ts-node --compiler-options '{\"module\":\"CommonJS\"}' prisma/seed.ts"

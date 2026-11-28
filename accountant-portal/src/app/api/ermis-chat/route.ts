@@ -70,3 +70,48 @@ export async function GET(request: NextRequest) {
     startedAt: null,
   })
 }
+
+// "Λάθος απάντηση": a consultant marks one Ερμής message as wrong (optionally with a note
+// on what the right answer is). Stored on the chatLog entry itself, so no schema change —
+// flagged entries are the raw material for the golden test conversations
+// (scripts/ermis-golden.ts).
+export async function PATCH(request: NextRequest) {
+  const session = await auth()
+  if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+
+  const body = await request.json().catch(() => ({}))
+  const { businessId, programId, index, flagged, note } = body as {
+    businessId?: string; programId?: string; index?: number; flagged?: boolean; note?: string
+  }
+  if (!businessId || !programId || typeof index !== 'number') {
+    return NextResponse.json({ error: 'Λείπουν στοιχεία' }, { status: 400 })
+  }
+
+  if (session.user.role === 'ACCOUNTANT' && (session.user as any).accountantId) {
+    const business = await prisma.business.findUnique({ where: { id: businessId }, select: { accountantId: true } })
+    if (!business || business.accountantId !== (session.user as any).accountantId) {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+    }
+  }
+
+  const token = await prisma.businessMatchToken.findUnique({
+    where: { businessId_programId: { businessId, programId } },
+    select: { id: true, chatLog: true },
+  })
+  const log = (Array.isArray(token?.chatLog) ? token!.chatLog : []) as any[]
+  if (!token || !log[index] || log[index].role !== 'assistant') {
+    return NextResponse.json({ error: 'Δεν βρέθηκε το μήνυμα' }, { status: 404 })
+  }
+
+  if (flagged === false) {
+    delete log[index].flagged
+  } else {
+    log[index].flagged = {
+      note: (note || '').slice(0, 1000),
+      by: session.user.email || session.user.name || 'user',
+      at: new Date().toISOString(),
+    }
+  }
+  await prisma.businessMatchToken.update({ where: { id: token.id }, data: { chatLog: log as any } })
+  return NextResponse.json({ ok: true })
+}

@@ -7,6 +7,7 @@ import Anthropic from '@anthropic-ai/sdk'
 import { prisma } from './prisma'
 import { sendEmail } from './email'
 import { buildAttachmentsText } from './program-attachments-text'
+import { retrieveRelevantText } from './doc-retrieval'
 import { notifyCaseManagement, notifyCaseManagementCommunication } from './case-management-sync'
 import { EligibilityQuestion } from './eligibility-questions'
 import { buildBusinessProfilePayload, BUSINESS_PROFILE_SELECT } from './business-profile'
@@ -34,11 +35,15 @@ const MAX_RESPONSE_TOKENS = 1_000
 // burns ~60–100k tokens per turn when the prompt cache has expired between slow replies.
 export const MAX_CONVERSATION_TOKENS = 1_200_000
 // Cap on program-document text given to Ερμής per conversation (same as the admin ask tool).
-const ERMIS_ATTACHMENT_MAX_CHARS = 120_000
+const ERMIS_ATTACHMENT_MAX_CHARS = 400_000
+// Passages of those documents actually sent to the model on a turn (~12k tokens).
+const ERMIS_DOCS_PROMPT_CHARS = 30_000
 
 export interface ChatMessage {
   role: 'user' | 'assistant'
   text: string
+  // The assistant's question can be answered with Ναι/Όχι/Δεν γνωρίζω → the chat shows buttons.
+  quick?: boolean
 }
 
 const IMENTOR_BASICS = `Η I-MENTOR είναι σύμβουλος επιχειρήσεων που υποστηρίζει ελληνικές επιχειρήσεις στην ένταξη και υλοβολή προγραμμάτων ΕΣΠΑ/ΔΥΠΑ: σύνταξη φακέλου υποβολής, παρακολούθηση της αίτησης, και υποστήριξη μέχρι την εκταμίευση. Η επιχείρηση συνήθως εξυπηρετείται μέσω του λογιστικού γραφείου της (αν έχει συνεργασία με την I-MENTOR) ή απευθείας από σύμβουλο της I-MENTOR.`
@@ -187,6 +192,11 @@ ${investmentBrackets.map(b => `- ${b.minAmount.toLocaleString('el-GR')}€${b.ma
 
 ΣΗΜΕΡΙΝΗ ΗΜΕΡΟΜΗΝΙΑ: ${currentDateStr} (τρέχον έτος: ${currentYear}). Χρησιμοποίησέ την για οποιονδήποτε υπολογισμό χρόνων/χρήσεων — π.χ. "κλεισμένες χρήσεις" = πλήρη ημερολογιακά έτη που έχουν λήξει πριν το ${currentYear} (δηλ. έως και ${currentYear - 1}).
 
+ΚΑΝΟΝΕΣ ΑΞΙΟΠΙΣΤΙΑΣ:
+- ΠΟΤΕ μην πεις ότι ο πελάτης είναι ανεπιλέξιμος αν αυτό δεν προκύπτει ΡΗΤΑ από τα στοιχεία του προγράμματος, τα έγγραφα ή όσα ο ίδιος ο πελάτης είπε. Αν έχεις αμφιβολία, πες ότι θα το επιβεβαιώσει σύμβουλος της I-MENTOR και συνέχισε.
+- Μην επινοείς γεωγραφικά, νομικά ή αριθμητικά στοιχεία από τη γενική σου γνώση.
+- Όταν η ερώτησή σου απαντιέται καθαρά με Ναι/Όχι, τελείωσε το μήνυμα με τον ειδικό δείκτη [[ΝΑΙ_ΟΧΙ]] σε νέα γραμμή (ο πελάτης θα δει κουμπιά). ΜΗΝ τον βάζεις σε ερωτήσεις που ζητούν αριθμό, όνομα ή περιγραφή.
+
 ΓΙΑ ΤΗΝ I-MENTOR:
 ${IMENTOR_BASICS}
 ${legalFormLine ? `\n${legalFormLine}\n` : ''}
@@ -198,7 +208,7 @@ ${program.minInvestment || program.maxInvestment ? `${amountLabel}: ${program.mi
 ${program.minSubsidyPct || program.maxSubsidyPct ? `Ποσοστό επιχορήγησης: ${program.minSubsidyPct ?? '?'}–${program.maxSubsidyPct ?? '?'}%${program.subsidyNote ? ` (${program.subsidyNote})` : ''}` : ''}
 ${program.minInterestRate || program.maxInterestRate ? `Επιτόκιο: ${program.minInterestRate ?? '?'}–${program.maxInterestRate ?? '?'}%` : ''}
 ${regdateLine}${nearEligibleNote}
-Λοιπές προϋποθέσεις/όροι — ΥΠΟΧΡΕΩΤΙΚΗ ΛΙΣΤΑ: πρέπει να ρωτήσεις ΚΑΘΕ ΜΙΑ από τις παρακάτω ${qualitativeQuestionCount > 0 ? `(${qualitativeQuestionCount} ερωτήσεις συνολικά)` : ''}, ΜΙΑ τη φορά, σε φυσική γλώσσα, ΜΕ ΤΗΝ ΠΑΡΑΠΑΝΩ ΣΕΙΡΑ:
+Λοιπές προϋποθέσεις/όροι — ΥΠΟΧΡΕΩΤΙΚΗ ΛΙΣΤΑ: πρέπει να ρωτήσεις ΚΑΘΕ ΜΙΑ από τις παρακάτω που ΑΦΟΡΑ τη δραστηριότητα και την περίπτωση του πελάτη — ΠΑΡΑΛΕΙΨΕ όσες προφανώς δεν τον αφορούν (π.χ. ερώτηση για τουριστικό κατάλυμα ή ελαιοτριβείο σε πελάτη που έχει βιοτεχνία/εμπόριο άλλου αντικειμένου). Πρώτα μάθε με μία σύντομη ερώτηση τι ακριβώς δραστηριότητα και τι επένδυση σκοπεύει, και μετά ρώτα ΜΟΝΟ τα σχετικά ${qualitativeQuestionCount > 0 ? `(${qualitativeQuestionCount} ερωτήσεις συνολικά)` : ''}, ΜΙΑ τη φορά, σε φυσική γλώσσα, ΜΕ ΤΗΝ ΠΑΡΑΠΑΝΩ ΣΕΙΡΑ:
 ${qualitativeChecklist}
 
 ${contextSummary ? `ΓΝΩΣΤΑ ΣΤΟΙΧΕΙΑ ΠΕΛΑΤΗ (ΜΗΝ ξαναρωτήσεις κανένα από αυτά — η απάντηση είναι ήδη γνωστή):
@@ -498,7 +508,9 @@ export async function runErmisTurn(params: {
   businessActivities?: { firmActCode: string; firmActDescr: string | null }[]
   // Person without a business (see isNewBusinessLead) on a program that accepts υπό ίδρυση.
   newBusinessClient?: boolean
-}): Promise<{ reply: string; caseId: string | null; tokensUsed: number; tokensUsedInput: number; tokensUsedOutput: number }> {
+  // Test harness only: use this text instead of loading the program's PDFs.
+  documentsTextOverride?: string
+}): Promise<{ reply: string; caseId: string | null; tokensUsed: number; tokensUsedInput: number; tokensUsedOutput: number; quickReplies?: boolean }> {
   const apiKey = process.env.ANTHROPIC_API_KEY
   if (!apiKey) throw new Error('ANTHROPIC_API_KEY δεν έχει οριστεί στο περιβάλλον.')
 
@@ -515,20 +527,22 @@ export async function runErmisTurn(params: {
   const anthropic = new Anthropic({ apiKey })
   const system = buildSystemPrompt(params.program, params.businessName, params.autoConfirmedReasons, params.qualitativeQuestions || [], params.contextSummary, params.consultant, params.legalStatusDescr, params.businessRegdate, params.businessActivities, params.newBusinessClient)
 
-  // The program's own documents (announcement/invitation, KYA…) are the OFFICIAL source
-  // for facts like which areas count as mountainous. Sent as a second, CACHED system
-  // block so later turns of the same conversation re-read it at ~10% of the price.
-  const docsText = await buildAttachmentsText(params.program, ERMIS_ATTACHMENT_MAX_CHARS).catch(() => '')
+  // The program's own documents (announcement/invitation, KYA…) are the OFFICIAL source for
+  // facts like which areas count as mountainous. Only the passages relevant to what the
+  // client has said so far are sent (see doc-retrieval.ts) — cheaper than the whole PDF
+  // every turn, and the right table lands next to the question.
+  const fullDocs = params.documentsTextOverride ?? await buildAttachmentsText(params.program, ERMIS_ATTACHMENT_MAX_CHARS).catch(() => '')
+  const recentUserText = params.history.filter(m => m.role === 'user').slice(-4).map(m => m.text).join(' ')
+  const docsText = fullDocs
+    ? retrieveRelevantText(fullDocs, `${recentUserText} ${params.program.title} ${params.contextSummary || ''}`, ERMIS_DOCS_PROMPT_CHARS)
+    : ''
+  const docsBlock = docsText
+    ? `ΕΠΙΣΗΜΑ ΕΓΓΡΑΦΑ ΤΟΥ ΠΡΟΓΡΑΜΜΑΤΟΣ (αποσπάσματα — η ΜΟΝΗ αξιόπιστη πηγή για ειδικούς όρους):
+Για κάθε ζήτημα που εξαρτάται από τον επίσημο χαρακτηρισμό μιας περιοχής/οικισμού (π.χ. ορεινή, ημιορεινή, νησιωτική, περιοχή ειδικής ενίσχυσης, επιλέξιμη δημοτική/τοπική κοινότητα) ΧΡΗΣΙΜΟΠΟΙΗΣΕ ΜΟΝΟ αυτά τα έγγραφα και ΠΟΤΕ τη γενική γνώση σου για τη γεωγραφία. Αν ο οικισμός δεν αναφέρεται αυτούσιος, έλεγξε αν ανήκει σε κοινότητα του πίνακα με βάση το όνομα (π.χ. «Κάτω Ροδακινό» → κοινότητα «Ροδακίνου»). Αν ΔΕΝ βρίσκεις με σιγουριά την περιοχή στα αποσπάσματα, ΜΗΝ υποθέτεις και ΜΗΝ δηλώσεις τον πελάτη ανεπιλέξιμο — πες ότι ο χαρακτηρισμός θα επιβεβαιωθεί από σύμβουλο της I-MENTOR και συνέχισε τις υπόλοιπες ερωτήσεις.
+${docsText}`
+    : ''
   const systemBlocks: Anthropic.TextBlockParam[] = [{ type: 'text', text: system }]
-  if (docsText) {
-    systemBlocks.push({
-      type: 'text',
-      text: `ΕΠΙΣΗΜΑ ΕΓΓΡΑΦΑ ΤΟΥ ΠΡΟΓΡΑΜΜΑΤΟΣ (πρόσκληση/οδηγοί — η ΜΟΝΗ αξιόπιστη πηγή για ειδικούς όρους):
-Για κάθε ζήτημα που εξαρτάται από τον επίσημο χαρακτηρισμό μιας περιοχής/οικισμού (π.χ. ορεινή, ημιορεινή, νησιωτική, περιοχή ειδικής ενίσχυσης, επιλέξιμη δημοτική/τοπική κοινότητα) ΧΡΗΣΙΜΟΠΟΙΗΣΕ ΜΟΝΟ αυτά τα έγγραφα και ΠΟΤΕ τη γενική γνώση σου για τη γεωγραφία. Αν ο οικισμός δεν αναφέρεται αυτούσιος, έλεγξε αν ανήκει σε κοινότητα του πίνακα με βάση το όνομα (π.χ. «Κάτω Ροδακινό» → κοινότητα «Ροδακίνου»). Αν ΔΕΝ βρίσκεις με σιγουριά την περιοχή στα έγγραφα, ΜΗΝ υποθέτεις και ΜΗΝ δηλώσεις τον πελάτη ανεπιλέξιμο — πες ότι ο χαρακτηρισμός θα επιβεβαιωθεί από σύμβουλο της I-MENTOR και συνέχισε τις υπόλοιπες ερωτήσεις.
-${docsText}`,
-      cache_control: { type: 'ephemeral' },
-    })
-  }
+  if (docsBlock) systemBlocks.push({ type: 'text', text: docsBlock })
 
   const messages: Anthropic.MessageParam[] = params.isKickoff
     ? [{ role: 'user', content: 'Ξεκίνα εσύ τη συνομιλία.' }]
@@ -544,8 +558,7 @@ ${docsText}`,
     messages,
   })
 
-  // Cached document tokens: writes bill at ~1.25×, reads at ~0.1× — count them that way so the
-  // per-conversation budget and cost estimate stay meaningful.
+  // (Cached tokens, if any, are weighted like their billing: writes ~1.25×, reads ~0.1×.)
   const inputTokensOf = (u: any) => (u?.input_tokens || 0) + Math.round((u?.cache_creation_input_tokens || 0) * 1.25) + Math.round((u?.cache_read_input_tokens || 0) * 0.1)
   let tokensUsedInput = inputTokensOf(response.usage)
   let tokensUsedOutput = response.usage?.output_tokens || 0
@@ -601,12 +614,88 @@ ${docsText}`,
   }
 
   const text = response.content.find(b => b.type === 'text')
+  let replyText = text && text.type === 'text' ? text.text : 'Μπορείτε να επαναλάβετε;'
+
+  // Safety net: before the client is told "you are not eligible", a stronger model checks
+  // that the exclusion follows from the data/documents/the client's own words. If it does
+  // not, the reply is regenerated without the verdict (deferring to a consultant).
+  if (!params.isKickoff && NEGATIVE_VERDICT_RE.test(replyText)) {
+    try {
+      const check = await verifyNegativeVerdict(anthropic, {
+        system, docsBlock, history: params.history, draftReply: replyText,
+      })
+      tokensUsedInput += check.input
+      tokensUsedOutput += check.output
+      if (!check.supported) {
+        console.warn(`[Ermis] negative verdict NOT supported (${check.reason}) — regenerating without it`)
+        const redo = await anthropic.messages.create({
+          model: 'claude-sonnet-4-6',
+          max_tokens: MAX_RESPONSE_TOKENS,
+          system: [...systemBlocks, { type: 'text', text: 'ΕΠΙΠΛΕΟΝ ΟΔΗΓΙΑ (υψηλής προτεραιότητας): Η προηγούμενη προσχέδιο απάντησή σου δήλωνε ότι ο πελάτης δεν είναι επιλέξιμος, αλλά αυτό ΔΕΝ τεκμηριώνεται ρητά από τα στοιχεία/έγγραφα. ΜΗΝ δηλώσεις ανεπιλέξιμο. Πες καθαρά ότι ο συγκεκριμένος όρος θα επιβεβαιωθεί από σύμβουλο της I-MENTOR και συνέχισε με την επόμενη σχετική ερώτηση ή ζήτησε τη διευκρίνιση που χρειάζεται.' }],
+          messages,
+        })
+        tokensUsedInput += inputTokensOf(redo.usage)
+        tokensUsedOutput += redo.usage?.output_tokens || 0
+        const t2 = redo.content.find(b => b.type === 'text')
+        if (t2 && t2.type === 'text') replyText = t2.text
+      }
+    } catch (err: any) {
+      console.error('[Ermis] verdict check failed (keeping reply):', err?.message)
+    }
+  }
+
+  // Yes/No marker → strip it and tell the chat to show quick-reply buttons.
+  const quickReplies = QUICK_REPLY_MARKER_RE.test(replyText)
+  replyText = replyText.replace(QUICK_REPLY_MARKER_RE, '').trim()
+
   return {
-    reply: text && text.type === 'text' ? text.text : 'Μπορείτε να επαναλάβετε;',
+    reply: replyText,
     caseId: null,
     tokensUsed: tokensUsedInput + tokensUsedOutput,
     tokensUsedInput,
     tokensUsedOutput,
+    quickReplies,
+  }
+}
+
+const QUICK_REPLY_MARKER_RE = /\s*\[\[(?:ΝΑΙ_ΟΧΙ|NAI_OXI|YESNO)\]\]\s*/g
+const NEGATIVE_VERDICT_RE = /δεν\s+(είναι|είστε|ειστε)\s+(\*\*)?επιλέξιμ|ανεπιλέξιμ|δεν\s+πληρο(ί|ι)(τε)?\s+(τις\s+)?προϋποθέσ|δεν\s+μπορε(ί|ι)τε\s+να\s+ενταχθ/i
+
+async function verifyNegativeVerdict(
+  anthropic: Anthropic,
+  p: { system: string; docsBlock: string; history: ChatMessage[]; draftReply: string },
+): Promise<{ supported: boolean; reason: string; input: number; output: number }> {
+  const conversation = p.history.map(m => `${m.role === 'user' ? 'ΠΕΛΑΤΗΣ' : 'ΕΡΜΗΣ'}: ${m.text}`).join('\n')
+  const res = await anthropic.messages.create({
+    model: 'claude-opus-4-8',
+    max_tokens: 600,
+    system: 'Είσαι αυστηρός ελεγκτής. Σου δίνονται τα στοιχεία ενός προγράμματος χρηματοδότησης, αποσπάσματα των επίσημων εγγράφων του, μια συνομιλία και το προσχέδιο της επόμενης απάντησης του βοηθού Ερμή, που δηλώνει ότι ο πελάτης ΔΕΝ είναι επιλέξιμος. Κρίνε αν ο αποκλεισμός ΤΕΚΜΗΡΙΩΝΕΤΑΙ ρητά από (α) τα στοιχεία/κριτήρια του προγράμματος, (β) τα αποσπάσματα των εγγράφων ή (γ) όσα ο ίδιος ο πελάτης δήλωσε στη συνομιλία. Αν στηρίζεται σε γενική γνώση του μοντέλου, εικασία ή αμφίβολη ερμηνεία (π.χ. χαρακτηρισμός περιοχής που δεν υπάρχει στα έγγραφα), τότε supported=false. Κάλεσε το εργαλείο.',
+    tools: [{
+      name: 'verdict_check',
+      description: 'Αποτέλεσμα ελέγχου του αρνητικού συμπεράσματος.',
+      input_schema: {
+        type: 'object' as const,
+        properties: {
+          supported: { type: 'boolean', description: 'true μόνο αν ο αποκλεισμός προκύπτει ρητά από τα δεδομένα/έγγραφα/δήλωση πελάτη.' },
+          source: { type: 'string', description: 'Το σημείο που τον τεκμηριώνει (ή "κανένα").' },
+          reason: { type: 'string', description: 'Σύντομη αιτιολόγηση.' },
+        },
+        required: ['supported', 'source', 'reason'],
+      },
+    }],
+    tool_choice: { type: 'tool', name: 'verdict_check' },
+    messages: [{
+      role: 'user',
+      content: `ΣΤΟΙΧΕΙΑ ΠΡΟΓΡΑΜΜΑΤΟΣ ΚΑΙ ΠΛΑΙΣΙΟ:\n${p.system}\n\n${p.docsBlock}\n\nΣΥΝΟΜΙΛΙΑ ΜΕΧΡΙ ΤΩΡΑ:\n${conversation}\n\nΠΡΟΣΧΕΔΙΟ ΑΠΑΝΤΗΣΗΣ ΕΡΜΗ:\n${p.draftReply}`,
+    }],
+  })
+  const tool = res.content.find(b => b.type === 'tool_use')
+  const input = (tool && tool.type === 'tool_use' ? tool.input : {}) as { supported?: boolean; reason?: string }
+  return {
+    supported: input.supported !== false, // on a malformed check, do not block the reply
+    reason: input.reason || '',
+    input: res.usage?.input_tokens || 0,
+    output: res.usage?.output_tokens || 0,
   }
 }
 

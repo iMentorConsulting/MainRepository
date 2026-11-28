@@ -5,6 +5,7 @@ import { Send } from 'lucide-react'
 export interface ErmisChatMessage {
   role: 'user' | 'assistant'
   text: string
+  quick?: boolean
 }
 
 // Splits "**bold**" segments out of Ερμής's replies into <strong> elements —
@@ -36,10 +37,10 @@ export function ErmisChat({
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [messages, sending])
 
-  async function send() {
-    const text = input.trim()
+  async function send(override?: string) {
+    const text = (override ?? input).trim()
     if (!text || sending) return
-    setInput('')
+    if (override === undefined) setInput('')
     setError('')
     setMessages(prev => [...prev, { role: 'user', text }])
     setSending(true)
@@ -54,7 +55,7 @@ export function ErmisChat({
         setError(data.error || 'Σφάλμα')
         return
       }
-      setMessages(prev => [...prev, { role: 'assistant', text: data.reply }])
+      setMessages(prev => [...prev, { role: 'assistant', text: data.reply, ...(data.quick ? { quick: true } : {}) }])
       if (data.caseAssigned) setCaseAssigned(true)
     } catch {
       setError('Σφάλμα σύνδεσης')
@@ -78,6 +79,19 @@ export function ErmisChat({
             {m.role === 'assistant' ? renderWithBold(m.text) : m.text}
           </div>
         ))}
+        {!sending && messages.length > 0 && messages[messages.length - 1].role === 'assistant' && messages[messages.length - 1].quick && (
+          <div className="flex flex-wrap gap-2 self-start">
+            {['Ναι', 'Όχι', 'Δεν γνωρίζω'].map(label => (
+              <button
+                key={label}
+                onClick={() => send(label)}
+                className="border border-indigo-200 text-indigo-700 bg-white hover:bg-indigo-50 rounded-full px-4 py-1.5 text-sm"
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
         {sending && (
           <div className="self-start bg-slate-100 text-slate-400 rounded-2xl rounded-bl-sm px-4 py-2 text-sm">
             Ο Ερμής σκέφτεται...
@@ -103,7 +117,7 @@ export function ErmisChat({
           className="flex-1 border border-slate-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-200"
         />
         <button
-          onClick={send}
+          onClick={() => send()}
           disabled={sending || !input.trim()}
           className="bg-indigo-600 text-white rounded-xl px-3 py-2 disabled:opacity-40"
         >

@@ -293,7 +293,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     return NextResponse.json({ error: 'Ο Ερμής δεν είναι διαθέσιμος αυτή τη στιγμή. Δοκιμάστε ξανά σε λίγο.' }, { status: 502 })
   }
 
-  const finalHistory: ChatMessage[] = [...newHistory, { role: 'assistant', text: result.reply }]
+  const finalHistory: ChatMessage[] = [...newHistory, { role: 'assistant', text: result.reply, ...(result.quickReplies ? { quick: true } : {}) }]
 
   // If assign_case was triggered, create a GEMI lead notification instead of ImentorRequest
   let caseAssigned = Boolean(matchToken.caseCreatedAt)
@@ -342,5 +342,5 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     },
   })
 
-  return NextResponse.json({ reply: result.reply, caseAssigned })
+  return NextResponse.json({ reply: result.reply, quick: Boolean(result.quickReplies), caseAssigned })
 }

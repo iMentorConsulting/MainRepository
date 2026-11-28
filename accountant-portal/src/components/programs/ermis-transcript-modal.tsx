@@ -1,6 +1,6 @@
 'use client'
 import { useEffect, useState } from 'react'
-import { X, MessageSquare } from 'lucide-react'
+import { X, MessageSquare, Flag } from 'lucide-react'
 import { estimateCostEur } from '@/lib/ermis-cost'
 
 interface ErmisTranscriptModalProps {
@@ -17,7 +17,7 @@ function renderWithBold(text: string) {
 }
 
 export function ErmisTranscriptModal({ businessId, programId, onClose }: ErmisTranscriptModalProps) {
-  const [chatLog, setChatLog] = useState<{ role: string; text: string }[]>([])
+  const [chatLog, setChatLog] = useState<{ role: string; text: string; flagged?: { note?: string } }[]>([])
   const [tokenUsage, setTokenUsage] = useState(0)
   const [tokenUsageInput, setTokenUsageInput] = useState(0)
   const [tokenUsageOutput, setTokenUsageOutput] = useState(0)
@@ -37,6 +37,25 @@ export function ErmisTranscriptModal({ businessId, programId, onClose }: ErmisTr
       })
       .finally(() => setLoading(false))
   }, [businessId, programId])
+
+  async function toggleFlag(i: number) {
+    const m = chatLog[i]
+    const wasFlagged = Boolean(m.flagged)
+    let note = ''
+    if (!wasFlagged) {
+      const input = window.prompt('Τι ήταν λάθος / ποια είναι η σωστή απάντηση; (προαιρετικό)', '')
+      if (input === null) return
+      note = input
+    }
+    const res = await fetch('/api/ermis-chat', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ businessId, programId, index: i, flagged: !wasFlagged, note }),
+    })
+    if (res.ok) {
+      setChatLog(prev => prev.map((x, j) => (j === i ? { ...x, flagged: wasFlagged ? undefined : { note } } : x)))
+    }
+  }
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4">
@@ -67,6 +86,16 @@ export function ErmisTranscriptModal({ businessId, programId, onClose }: ErmisTr
                 }
               >
                 {m.role === 'assistant' ? renderWithBold(m.text) : m.text}
+                {m.role === 'assistant' && (
+                  <button
+                    onClick={() => toggleFlag(i)}
+                    title={m.flagged ? 'Αφαίρεση σήμανσης' : 'Λάθος απάντηση'}
+                    className={`ml-2 inline-flex align-middle ${m.flagged ? 'text-red-500' : 'text-slate-300 hover:text-red-400'}`}
+                  >
+                    <Flag size={12} />
+                  </button>
+                )}
+                {m.flagged?.note && <div className="mt-1 text-xs text-red-500">Σημείωση: {m.flagged.note}</div>}
               </div>
             ))
           )}

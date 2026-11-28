@@ -116,7 +116,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     return NextResponse.json({ error: 'Ο Ερμής δεν είναι διαθέσιμος αυτή τη στιγμή. Δοκιμάστε ξανά σε λίγο.' }, { status: 502 })
   }
 
-  const finalHistory: ChatMessage[] = [...newHistory, { role: 'assistant', text: result.reply }]
+  const finalHistory: ChatMessage[] = [...newHistory, { role: 'assistant', text: result.reply, ...(result.quickReplies ? { quick: true } : {}) }]
 
   const classification = await classifyConversation(finalHistory, program.title).catch(err => {
     console.error('[ErmisChat] classification failed:', err?.message)
@@ -201,5 +201,5 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     })().catch(err => console.error('[ErmisWebhook] portal ermis.completed unexpected error:', err?.message))
   }
 
-  return NextResponse.json({ reply: result.reply, caseAssigned: Boolean(result.caseId) })
+  return NextResponse.json({ reply: result.reply, quick: Boolean(result.quickReplies), caseAssigned: Boolean(result.caseId) })
 }
