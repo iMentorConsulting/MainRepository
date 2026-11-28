@@ -54,3 +54,12 @@ export function formatConsultantLabel(fullName: string | null | undefined): stri
   const lead = article === 'Η' ? 'Η σύμβουλός μας' : article === 'Ο' ? 'Ο σύμβουλός μας' : 'Ο/Η σύμβουλός μας'
   return `${lead} ${first}${initial ? ` ${initial}` : ''}`
 }
+
+// Short form for Ερμής's chat: "Μάνος Β." (first name + surname initial) — the full
+// surname is never shown to clients. Reuses the label's name detection.
+export function formatConsultantShortName(fullName: string | null | undefined): string | null {
+  if (!fullName?.trim()) return null
+  const label = formatConsultantLabel(fullName)
+  const short = label.replace(/^(Ο\/Η|Ο|Η) σύμβουλός μας\s*/, '').trim()
+  return short || null
+}

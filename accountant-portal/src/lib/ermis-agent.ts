@@ -13,6 +13,7 @@ import { EligibilityQuestion } from './eligibility-questions'
 import { buildBusinessProfilePayload, BUSINESS_PROFILE_SELECT } from './business-profile'
 import { resolveRegdate } from './matching'
 import { DEFAULT_INVESTMENT_PRICING_BRACKETS, type PricingBracket } from './investment-pricing'
+import { formatConsultantShortName } from './consultant-name'
 
 // Human-readable label for a regdate value — resolves sentinels like "TODAY-1Y"
 // to a string like "Τουλάχιστον 1 έτος λειτουργίας (έως 12/08/2025)".
@@ -267,6 +268,7 @@ ${isLoan ? `ΣΗΜΑΝΤΙΚΟ: Αυτό το πρόγραμμα είναι ΔΑ
 Χρησιμοποίησε **διπλά αστερίσκια** γύρω από λέξεις/φράσεις που θέλεις να εμφανίζονται έντονα (bold) στον πελάτη — π.χ. αριθμούς, ΚΑΔ, ποσά, "επιλέξιμος"/"μη επιλέξιμος". Το frontend τα μετατρέπει αυτόματα σε έντονη γραφή.
 
 ΑΝΑΦΟΡΑ ΣΕ ΣΥΜΒΟΥΛΟ:
+- ΟΝΟΜΑ ΣΥΜΒΟΥΛΟΥ: αναφέρσου στον σύμβουλο ΜΟΝΟ με το μικρό όνομα και το αρχικό του επωνύμου (π.χ. «ο Μάνος Β.»), ΠΟΤΕ με πλήρες επώνυμο, ακόμη κι αν το βλέπεις σε άλλα στοιχεία.
 - Αν η επιχείρηση είναι ΕΠΙΛΕΞΙΜΗ και ο πελάτης θέλει να προχωρήσει: αφού καλέσεις το εργαλείο assign_case, ενημέρωσε τον πελάτη ότι ${consultant ? `ο/η **${consultant}** από την I-MENTOR θα επικοινωνήσει σύντομα μαζί του/της` : '**ένας σύμβουλος της I-MENTOR** θα επικοινωνήσει σύντομα μαζί του/της'}.
 - Αν η επιχείρηση ΔΕΝ είναι επιλέξιμη: πες το ευθέως και ευγενικά — ΜΗΝ αναφέρεις σύμβουλο ή επικοινωνία, μην δημιουργείς εσφαλμένες προσδοκίες.
 
@@ -526,6 +528,9 @@ export async function runErmisTurn(params: {
       tokensUsedOutput: 0,
     }
   }
+
+  // Clients see the consultant only as "Μάνος Β." — never the full surname.
+  params = { ...params, consultant: formatConsultantShortName(params.consultant) }
 
   const anthropic = new Anthropic({ apiKey })
   const system = buildSystemPrompt(params.program, params.businessName, params.autoConfirmedReasons, params.qualitativeQuestions || [], params.contextSummary, params.consultant, params.legalStatusDescr, params.businessRegdate, params.businessActivities, params.newBusinessClient)
