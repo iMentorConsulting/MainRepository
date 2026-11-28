@@ -35,6 +35,32 @@ export default function SettingsPage() {
     }
   }
 
+  // Ερμής conversations cut off by the token cap (last 48h) — preview, pick, send "continue".
+  type CapCand = { tokenId: string; businessName: string; afm: string | null; programTitle: string; email: string | null; phone: string | null; lastActivityAt: string; tokenUsage: number; lastClientMessage: string }
+  const [capList, setCapList] = useState<CapCand[] | null>(null)
+  const [capSel, setCapSel] = useState<Set<string>>(new Set())
+  const [capBusy, setCapBusy] = useState(false)
+  const [capMsg, setCapMsg] = useState<string[]>([])
+  async function loadCap() {
+    setCapBusy(true); setCapMsg([])
+    try {
+      const res = await fetch('/api/admin/ermis-cap-resume')
+      const d = await res.json()
+      setCapList(d.candidates || [])
+      setCapSel(new Set())
+    } finally { setCapBusy(false) }
+  }
+  async function sendCap() {
+    if (!capSel.size || !window.confirm(`Αποστολή μηνύματος σε ${capSel.size} πελάτες;`)) return
+    setCapBusy(true)
+    try {
+      const res = await fetch('/api/admin/ermis-cap-resume', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tokenIds: Array.from(capSel) }) })
+      const d = await res.json()
+      setCapMsg((d.results || []).map((r: any) => `${r.name}: ${r.status}`))
+      setCapList(null)
+    } finally { setCapBusy(false) }
+  }
+
   const [smtpTest, setSmtpTest] = useState<'idle' | 'loading' | 'ok' | 'fail'>('idle')
   const [smtpError, setSmtpError] = useState('')
   const [imentorLogoUrl, setImentorLogoUrl] = useState<string | null>(null)
@@ -327,6 +353,39 @@ export default function SettingsPage() {
         </CardContent>
       </Card>
       )}
+
+      {session?.user?.role === 'ADMIN' && <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Mail size={18} />
+            Συνομιλίες Ερμή που κόπηκαν από το όριο
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <p className="text-sm text-gray-500">Εμφανίζει συνομιλίες των τελευταίων 2 ημερών που έκλεισαν με το μήνυμα «φτάσαμε στο όριο», δεν έχουν συνεχιστεί, δεν έχουν δημιουργήσει υπόθεση και ο πελάτης δεν έχει αρνηθεί. Επιλέγετε εσείς σε ποιους θα σταλεί email/Viber με σύνδεσμο συνέχισης.</p>
+          <Button variant="outline" onClick={loadCap} disabled={capBusy}>{capBusy ? 'Αναζήτηση…' : 'Εύρεση συνομιλιών'}</Button>
+          {capList && capList.length === 0 && <p className="text-sm text-gray-500">Δεν βρέθηκαν συνομιλίες.</p>}
+          {capList && capList.length > 0 && (
+            <div className="space-y-2">
+              {capList.map(c => (
+                <label key={c.tokenId} className="flex gap-3 items-start border rounded-lg p-3 text-sm cursor-pointer">
+                  <input type="checkbox" className="mt-1" checked={capSel.has(c.tokenId)} onChange={e => setCapSel(prev => { const n = new Set(prev); e.target.checked ? n.add(c.tokenId) : n.delete(c.tokenId); return n })} />
+                  <span className="space-y-0.5">
+                    <span className="block font-medium">{c.businessName}{c.afm ? ` · ΑΦΜ ${c.afm}` : ''} — {c.programTitle}</span>
+                    <span className="block text-xs text-gray-500">{new Date(c.lastActivityAt).toLocaleString('el-GR')} · {c.email || 'χωρίς email'} · {c.phone || 'χωρίς τηλέφωνο'}</span>
+                    <span className="block text-xs text-gray-600">Τελευταίο μήνυμα πελάτη: «{c.lastClientMessage}»</span>
+                  </span>
+                </label>
+              ))}
+              <div className="flex gap-2">
+                <Button variant="outline" onClick={() => setCapSel(new Set(capList.filter(c => c.email || c.phone).map(c => c.tokenId)))}>Επιλογή όλων</Button>
+                <Button onClick={sendCap} disabled={capBusy || capSel.size === 0}>Αποστολή ({capSel.size})</Button>
+              </div>
+            </div>
+          )}
+          {capMsg.length > 0 && <div className="text-sm bg-emerald-50 text-emerald-800 rounded-lg px-3 py-2 space-y-0.5">{capMsg.map((m, i) => <div key={i}>{m}</div>)}</div>}
+        </CardContent>
+      </Card>}
 
       {session?.user?.role === 'ADMIN' && <Card>
         <CardHeader>

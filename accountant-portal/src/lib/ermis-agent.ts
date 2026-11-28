@@ -34,6 +34,9 @@ const MAX_RESPONSE_TOKENS = 1_000
 // Raised from 300k: the program documents now ride along on every turn, so a conversation
 // burns ~60–100k tokens per turn when the prompt cache has expired between slow replies.
 export const MAX_CONVERSATION_TOKENS = 1_200_000
+// Canned reply when a conversation hits the cap. Persisted in chatLog, so it is also how
+// capped conversations are recognised (see ermis-cap-resume.ts).
+export const CAP_REPLY_TEXT = 'Έχουμε φτάσει στο όριο αυτής της συζήτησης. Επικοινωνήστε απευθείας με την I-MENTOR (info@i-mentor.gr) για να συνεχίσουμε τον έλεγχο επιλεξιμότητάς σας.'
 // Cap on program-document text given to Ερμής per conversation (same as the admin ask tool).
 const ERMIS_ATTACHMENT_MAX_CHARS = 400_000
 // Passages of those documents actually sent to the model on a turn (~12k tokens).
@@ -516,7 +519,7 @@ export async function runErmisTurn(params: {
 
   if (params.tokensUsedSoFar >= MAX_CONVERSATION_TOKENS) {
     return {
-      reply: 'Έχουμε φτάσει στο όριο αυτής της συζήτησης. Επικοινωνήστε απευθείας με την I-MENTOR (info@i-mentor.gr) για να συνεχίσουμε τον έλεγχο επιλεξιμότητάς σας.',
+      reply: CAP_REPLY_TEXT,
       caseId: null,
       tokensUsed: 0,
       tokensUsedInput: 0,
@@ -546,7 +549,16 @@ ${docsText}`
 
   const messages: Anthropic.MessageParam[] = params.isKickoff
     ? [{ role: 'user', content: 'Ξεκίνα εσύ τη συνομιλία.' }]
-    : params.history.map(m => ({ role: m.role, content: m.text }))
+    : params.history
+        // The canned cap notice must not reach the model (it would keep apologising for a
+        // limit that no longer applies) — and consecutive same-role turns are merged.
+        .filter(m => !(m.role === 'assistant' && m.text === CAP_REPLY_TEXT))
+        .reduce<Anthropic.MessageParam[]>((acc, m) => {
+          const last = acc[acc.length - 1]
+          if (last && last.role === m.role) last.content = `${last.content}\n\n${m.text}`
+          else acc.push({ role: m.role, content: m.text })
+          return acc
+        }, [])
 
   const tools = params.alreadyAssigned ? undefined : [TOOL_SCHEMA]
 
