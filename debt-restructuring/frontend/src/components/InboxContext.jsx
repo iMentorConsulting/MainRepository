@@ -11,7 +11,7 @@ export const useInbox = () => useContext(InboxContext)
 
 // Link that opens the client's lead card with the Communication section visible
 export const leadCardLink = (leadId) => `/leads?client=${leadId}&open=${leadId}&section=communication`
-export const inboxLink = (m) => (m.lead_id ? `/inbox?lead=${m.lead_id}` : `/inbox?contact=${encodeURIComponent(m.contact || '')}`)
+export const inboxLink = (m) => `/inbox?lead=${m.lead_id}`
 
 function playDing() {
   try {
@@ -49,7 +49,7 @@ export function InboxProvider({ enabled, children }) {
             <div className={`bg-white shadow-lg rounded-lg border border-gray-200 px-4 py-3 max-w-sm transition-opacity ${t.visible ? 'opacity-100' : 'opacity-0'}`}>
               <div className="cursor-pointer" onClick={() => {
                 toast.dismiss(t.id)
-                navRef.current(m.lead_id ? leadCardLink(m.lead_id) : inboxLink(m))
+                navRef.current(leadCardLink(m.lead_id))
               }}>
                 <p className="font-semibold text-sm text-gray-800">
                   {m.channel === 'viber' ? '📱' : '✉️'} {m.name}

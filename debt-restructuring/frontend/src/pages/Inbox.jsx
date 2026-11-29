@@ -5,7 +5,7 @@ import CommunicationThread from '../components/CommunicationThread'
 import { useInbox } from '../components/InboxContext'
 
 const FILTERS = [
-  ['all', 'Όλα'], ['unread', 'Μη αναγνωσμένα'], ['viber', '📱 Viber'], ['email', '✉️ Email'], ['nolead', 'Χωρίς lead'],
+  ['all', 'Όλα'], ['unread', 'Μη αναγνωσμένα'], ['viber', '📱 Viber'], ['email', '✉️ Email'],
 ]
 
 const fmtShort = (ts) => {
@@ -30,7 +30,6 @@ export default function Inbox({ currentEmployee }) {
   const [backfill, setBackfill] = useState(null)
 
   const selLead = params.get('lead') ? Number(params.get('lead')) : null
-  const selContact = params.get('contact') || null
 
   useEffect(() => { const id = setTimeout(() => setSearch(q), 350); return () => clearTimeout(id) }, [q])
 
@@ -67,10 +66,9 @@ export default function Inbox({ currentEmployee }) {
 
   const select = (c) => {
     if (c.lead_id) setParams({ lead: String(c.lead_id) })
-    else setParams({ contact: c.contact })
   }
   const closeConversation = () => setParams({})
-  const isSelected = (c) => (selLead && c.lead_ids?.includes(selLead)) || (selContact && c.no_lead && c.contact === selContact)
+  const isSelected = (c) => selLead && c.lead_ids?.includes(selLead)
 
   const running = backfill?.backfill?.state === 'running' || (backfill && !backfill.backfill?.state)
 
@@ -91,7 +89,7 @@ export default function Inbox({ currentEmployee }) {
             <input value={q} onChange={e => setQ(e.target.value)} placeholder="Αναζήτηση (όνομα, τηλ, email, κείμενο)…"
               className="w-full border border-gray-200 rounded-lg px-2.5 py-1.5 text-sm" />
             <div className="flex flex-wrap gap-1">
-              {FILTERS.filter(([id]) => id !== 'nolead' || isAdmin).map(([id, label]) => (
+              {FILTERS.map(([id, label]) => (
                 <button key={id} onClick={() => setFilter(id)}
                   className={`text-xs px-2 py-0.5 rounded-full font-semibold ${filter === id ? 'bg-blue-600 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'}`}>
                   {label}
@@ -107,7 +105,6 @@ export default function Inbox({ currentEmployee }) {
                 className={`w-full text-left px-3 py-2 border-b border-gray-50 hover:bg-blue-50/50 ${isSelected(c) ? 'bg-blue-50' : ''}`}>
                 <div className="flex items-center gap-2">
                   <span className={`text-sm truncate ${c.unread ? 'font-bold text-gray-900' : 'font-medium text-gray-700'}`}>{c.name}</span>
-                  {c.no_lead && <span className="text-[10px] bg-amber-100 text-amber-700 rounded px-1">χωρίς lead</span>}
                   <span className="ml-auto text-[10px] text-gray-400 shrink-0">{fmtShort(c.last_ts)}</span>
                   {c.unread > 0 && <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[10px] font-bold flex items-center justify-center">{c.unread}</span>}
                 </div>
@@ -125,12 +122,11 @@ export default function Inbox({ currentEmployee }) {
 
         {/* Thread */}
         <div className="bg-white rounded-xl border border-gray-100 shadow-sm p-3 flex flex-col min-h-0">
-          {!selLead && !selContact
+          {!selLead
             ? <div className="m-auto text-gray-400 text-sm">Επίλεξε μια συνομιλία</div>
             : <CommunicationThread
-                leadId={selLead} contact={selLead ? null : selContact} mode="inbox" currentEmployee={currentEmployee}
+                leadId={selLead} mode="inbox" currentEmployee={currentEmployee}
                 onMarkedUnread={closeConversation}
-                onLeadCreated={(lead) => { setParams({ lead: String(lead.id) }); load() }}
                 onOpenLead={(id) => navigate(`/leads?client=${id}&open=${id}&section=communication`)} />}
         </div>
       </div>

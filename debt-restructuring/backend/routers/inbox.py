@@ -29,7 +29,7 @@ def _visible_leads_subq(user: str):
 
 
 def _visible_q(db: Session, user: str):
-    q = db.query(InboxMessage)
+    q = db.query(InboxMessage).filter(InboxMessage.lead_id.isnot(None))   # messages without a lead are never shown
     if not _is_admin(user):
         q = q.filter(InboxMessage.lead_id.in_(_visible_leads_subq(user)))
     return q
@@ -98,7 +98,6 @@ def summary(after_id: Optional[int] = None, user: str = Depends(get_current_user
     per_lead_rows = unread_q.with_entities(InboxMessage.lead_id, func.count(InboxMessage.id)).group_by(
         InboxMessage.lead_id).all()
     unread_by_lead = {str(lid): n for lid, n in per_lead_rows if lid}
-    no_lead_unread = sum(n for lid, n in per_lead_rows if not lid)
 
     unread_by_client = {}
     if unread_by_lead:
@@ -131,7 +130,7 @@ def summary(after_id: Optional[int] = None, user: str = Depends(get_current_user
             "snippet": _snippet(m), "contact": m.contact,
             "client_lead_ids": idx.group_of(m.lead_id) if m.lead_id else [],
         })
-    return {"unread_total": total, "unread_no_lead": no_lead_unread, "unread_by_lead": unread_by_lead,
+    return {"unread_total": total, "unread_by_lead": unread_by_lead,
             "unread_by_client": unread_by_client, "latest": items, "max_id": max_id}
 
 
@@ -188,9 +187,7 @@ def conversations(filter: str = "all", q: str = "", user: str = Depends(get_curr
             continue
         if filter in ("viber", "email") and filter not in g["channels"]:
             continue
-        if filter == "nolead" and not is_no_lead:
-            continue
-        if is_no_lead and filter == "nolead" and not _is_admin(user):
+        if is_no_lead:
             continue
         l = leads.get(g["lead_with_latest"])
         out.append({
@@ -218,15 +215,8 @@ def _resolve(db: Session, user: str, lead_id: Optional[int], contact: Optional[s
             raise HTTPException(status_code=404, detail="Lead not found")
         _check_lead_visible(lead, user)
         group = svc.LeadIndex(db).group_of(lead_id)
-        svc.claim_unmatched(db, group)
-        db.commit()
         return lead, group, svc.thread_filter(db, group, svc.group_contacts(db, group))
-    if contact:
-        if not _is_admin(user):
-            raise HTTPException(status_code=403, detail="Μόνο ο διαχειριστής βλέπει αποστολείς χωρίς lead")
-        return None, [], db.query(InboxMessage).filter(InboxMessage.lead_id.is_(None),
-                                                       InboxMessage.contact == contact)
-    raise HTTPException(status_code=422, detail="lead_id ή contact απαιτείται")
+    raise HTTPException(status_code=422, detail="lead_id απαιτείται")
 
 
 @router.get("/thread")
@@ -295,39 +285,6 @@ def send(body: SendBody, user: str = Depends(get_current_user), db: Session = De
     # Replying means the conversation has been handled
     svc.mark_read(db, q, user)
     return {"ok": True, "message": svc.message_dict(row)}
-
-
-class CreateLeadBody(BaseModel):
-    contact: str
-    name: Optional[str] = ""
-
-
-@router.post("/create-lead")
-def create_lead_from_contact(body: CreateLeadBody, user: str = Depends(get_current_user),
-                             db: Session = Depends(get_db)):
-    if not _is_admin(user):
-        raise HTTPException(status_code=403, detail="Μόνο ο διαχειριστής")
-    msgs = db.query(InboxMessage).filter(InboxMessage.lead_id.is_(None), InboxMessage.contact == body.contact).all()
-    if not msgs:
-        raise HTTPException(status_code=404, detail="Δεν βρέθηκαν μηνύματα")
-    from lead_assignment import pick_next
-    from routers.leads import _lead_to_dict, _now
-    digits = svc.last10(body.contact)
-    name = (body.name or "").strip() or next((m.contact_name for m in msgs if m.contact_name), "") or body.contact
-    lead = Lead(
-        sheet_row_num=None, name=name, phone=("+30" + digits) if digits and not body.contact.startswith("cw:") else "",
-        status="CALL", status_raw="CALL", assigned_to=pick_next(db) or "", date=_now().strftime("%d/%m/%Y"),
-        referrer="Inbox", extra_fields={}, app_comments=[], created_at=_now(), updated_at=_now())
-    db.add(lead)
-    db.flush()
-    for m in msgs:
-        m.lead_id = lead.id
-    inbound = [m.ts for m in msgs if m.direction == "in"]
-    if inbound:
-        lead.last_inbound_at = max(inbound)
-    db.commit()
-    svc.invalidate_index()
-    return _lead_to_dict(lead)
 
 
 @router.get("/client-leads/{lead_id}")

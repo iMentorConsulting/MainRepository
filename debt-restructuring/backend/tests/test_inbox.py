@@ -138,18 +138,10 @@ class ViberIngestTests(Base_):
             self.assertFalse(ib.ingest_chatwoot_message(self.db, p)["stored"])
         self.assertEqual(self.db.query(InboxMessage).count(), 0)
 
-    def test_unknown_sender_has_no_lead(self):
-        ib.ingest_chatwoot_message(self.db, cw_payload(6, "incoming", "Hi", phone="+30 6900000000"))
-        self.assertIsNone(self.db.query(InboxMessage).one().lead_id)
-
-    def test_claim_unmatched_when_lead_appears(self):
-        ib.ingest_chatwoot_message(self.db, cw_payload(7, "incoming", "Hi", phone="+30 6900000000"))
-        lead = Lead(name="Νέος", phone="6900000000", status="CALL")
-        self.db.add(lead)
-        self.db.commit()
-        ib.claim_unmatched(self.db, [lead.id])
-        self.db.commit()
-        self.assertEqual(self.db.query(InboxMessage).one().lead_id, lead.id)
+    def test_viber_from_non_lead_is_not_stored(self):
+        res = ib.ingest_chatwoot_message(self.db, cw_payload(6, "incoming", "Hi", phone="+30 6900000000"))
+        self.assertEqual((res["stored"], res["reason"]), (False, "no lead"))
+        self.assertEqual(self.db.query(InboxMessage).count(), 0)
 
 
 class GmailTests(Base_):

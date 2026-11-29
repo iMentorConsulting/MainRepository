@@ -75,10 +75,10 @@ function EmailCard({ m, fresh }) {
  * Merged Viber + email thread of one client, with composer and read/unread handling.
  * Shared by the Inbox page (mode="inbox") and the lead card (mode="lead") — same endpoints, same counters.
  */
-export default function CommunicationThread({ leadId, contact, mode = 'lead', active = true, onMarkedUnread, onLeadCreated, onOpenLead, currentEmployee }) {
+export default function CommunicationThread({ leadId, mode = 'lead', active = true, onMarkedUnread, onOpenLead, currentEmployee }) {
   const { refresh: refreshSummary } = useInbox()
-  const ref = leadId ? { lead_id: leadId } : { contact }
-  const key = leadId ? `l${leadId}` : `c${contact}`
+  const ref = { lead_id: leadId }
+  const key = `l${leadId}`
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
   const [tab, setTab] = useState('all')
@@ -95,14 +95,14 @@ export default function CommunicationThread({ leadId, contact, mode = 'lead', ac
 
   const load = useCallback(async () => {
     try {
-      const res = await api.getInboxThread(leadId ? { lead_id: leadId } : { contact })
+      const res = await api.getInboxThread({ lead_id: leadId })
       setData(res.data)
       setError('')
       if (!channelInit.current) { setChannel(res.data.default_channel || 'viber'); channelInit.current = true }
     } catch (e) {
       setError(e?.response?.data?.detail || 'Σφάλμα φόρτωσης επικοινωνίας')
     }
-  }, [leadId, contact])
+  }, [leadId])
 
   // (re)load when the conversation changes
   useEffect(() => {
@@ -169,14 +169,6 @@ export default function CommunicationThread({ leadId, contact, mode = 'lead', ac
     } finally { setSending(false) }
   }
 
-  const createLead = async () => {
-    try {
-      const res = await api.createLeadFromInbox(contact, data?.client?.name !== contact ? data?.client?.name : '')
-      toast.success('Το lead δημιουργήθηκε')
-      onLeadCreated && onLeadCreated(res.data)
-    } catch (e) { toast.error(e?.response?.data?.detail || 'Αποτυχία δημιουργίας lead') }
-  }
-
   if (error && !data) return <div className="text-sm text-red-600 p-3">{error}</div>
   if (!data) return <div className="text-sm text-gray-400 p-3">Φόρτωση…</div>
 
@@ -184,7 +176,7 @@ export default function CommunicationThread({ leadId, contact, mode = 'lead', ac
   const hasEmailThread = data.messages.some(m => m.channel === 'email')
   const lastEmail = [...data.messages].reverse().find(m => m.channel === 'email')
   const canEmail = !!(data.lead && (data.client.email || hasEmailThread))
-  const canViber = !!(data.client.phone || contact)
+  const canViber = !!data.client.phone
   const counts = { all: data.messages.length, viber: data.messages.filter(m => m.channel === 'viber').length, email: data.messages.filter(m => m.channel === 'email').length }
   const replySubject = lastEmail ? (/^\s*(re|απ)\s*:/i.test(lastEmail.subject || '') ? lastEmail.subject : `Re: ${lastEmail.subject || ''}`) : ''
   let lastDay = ''
@@ -194,14 +186,9 @@ export default function CommunicationThread({ leadId, contact, mode = 'lead', ac
       {mode === 'inbox' && (
         <div className="border-b border-gray-100 pb-2 mb-2">
           <div className="flex items-center gap-3 flex-wrap">
-            <h2 className="text-base font-bold text-gray-800">{data.client.name || contact}</h2>
+            <h2 className="text-base font-bold text-gray-800">{data.client.name}</h2>
             {data.client.phone && <span className="text-sm text-gray-500 font-mono">📞 {data.client.phone}</span>}
             {data.client.email && <span className="text-sm text-gray-500">✉️ {data.client.email}</span>}
-            {!data.lead && (currentEmployee === 'HARIS') && (
-              <button onClick={createLead} className="ml-auto text-xs bg-green-600 text-white rounded-lg px-3 py-1 font-semibold hover:bg-green-700">
-                ➕ Δημιουργία lead
-              </button>
-            )}
           </div>
           {data.leads.length > 0 && (
             <div className="flex flex-wrap gap-1.5 mt-1.5">
@@ -214,7 +201,6 @@ export default function CommunicationThread({ leadId, contact, mode = 'lead', ac
               ))}
             </div>
           )}
-          {!data.lead && <div className="text-xs text-amber-600 mt-1">Άγνωστος αποστολέας — δεν αντιστοιχεί σε lead</div>}
         </div>
       )}
 

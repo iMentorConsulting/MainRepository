@@ -357,6 +357,8 @@ def ingest_chatwoot_message(db: Session, payload: dict, idx: LeadIndex = None, f
     idx = idx or LeadIndex(db)
     matches = idx.match_phone(phone) if contact and not contact.startswith("cw:") else []
     lead_id = matches[0] if matches else None
+    if not lead_id:                        # Viber contacts that are not leads never enter the app
+        return {"stored": False, "reason": "no lead"}
 
     sender = payload.get("sender") or {}
     sent_by = (sender.get("name") or "Chatwoot") if direction == "out" else ""
@@ -650,12 +652,9 @@ def run_backfill(days: int = 90) -> dict:
 # ─────────────────────────────────────────────────────────────────────────────
 
 def thread_filter(db: Session, group: list, contacts: list = None):
-    """Query for all messages of a client: attached to any of its leads, or unmatched with their phone/email."""
-    from sqlalchemy import or_
-    conds = [InboxMessage.lead_id.in_(group)] if group else []
-    if contacts:
-        conds.append((InboxMessage.lead_id.is_(None)) & (InboxMessage.contact.in_(contacts)))
-    return db.query(InboxMessage).filter(or_(*conds)) if conds else db.query(InboxMessage).filter(false())
+    """Query for all messages of a client = those attached to any of the client's leads."""
+    return db.query(InboxMessage).filter(InboxMessage.lead_id.in_(group)) if group \
+        else db.query(InboxMessage).filter(false())
 
 
 def group_contacts(db: Session, group: list) -> list:
@@ -667,23 +666,6 @@ def group_contacts(db: Session, group: list) -> list:
         if norm_email(em):
             out.add(norm_email(em))
     return sorted(out)
-
-
-def claim_unmatched(db: Session, group: list):
-    """Messages that arrived before the lead existed get attached to the (best) lead of the client."""
-    if not group:
-        return
-    contacts = group_contacts(db, group)
-    if not contacts:
-        return
-    rows = db.query(InboxMessage).filter(InboxMessage.lead_id.is_(None), InboxMessage.contact.in_(contacts)).all()
-    for r in rows:
-        r.lead_id = group[0]
-    if rows:
-        lead = db.get(Lead, group[0])
-        inbound = [r.ts for r in rows if r.direction == "in"]
-        if lead and inbound and (not lead.last_inbound_at or max(inbound) > lead.last_inbound_at):
-            lead.last_inbound_at = max(inbound)
 
 
 def _external_mark_read(items: list):
