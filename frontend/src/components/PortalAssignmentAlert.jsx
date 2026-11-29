@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { BellAlertIcon, CheckCircleIcon, XMarkIcon, ClockIcon } from '@heroicons/react/24/outline'
-import { getPendingPortalAssignments, acceptPortalAssignment, dismissPortalAssignment, getUsers } from '../api'
+import { getPendingPortalAssignments, acceptPortalAssignment, dismissPortalAssignment, getUsers, retryAutoAssignPortal } from '../api'
 import toast from 'react-hot-toast'
 
 const POLL_MS = 30000
@@ -98,10 +98,33 @@ export default function PortalAssignmentAlert() {
 
   const visible = pending.filter(a => !(snoozes[a.id] && snoozes[a.id] > Date.now()))
 
+  const [retrying, setRetrying] = useState(false)
+  const retryAuto = async () => {
+    setRetrying(true)
+    try {
+      const res = await retryAutoAssignPortal()
+      const rows = res.results || []
+      const ok = rows.filter(r => r.result === 'assigned').length
+      const noRule = rows.filter(r => r.result === 'no_rule')
+      const errs = rows.filter(r => r.result === 'error')
+      const lines = [`Ανατέθηκαν αυτόματα: ${ok} από ${rows.length}`]
+      if (noRule.length) lines.push(`Χωρίς κανόνα: ${[...new Set(noRule.map(r => r.category))].join(', ')}`)
+      errs.slice(0, 3).forEach(r => lines.push(`#${r.case_number}: ${r.error}`))
+      ;(errs.length ? toast.error : toast.success)(lines.join('\n'), { duration: 12000 })
+      refresh()
+    } catch (e) {
+      toast.error(e.response?.data?.detail || 'Σφάλμα')
+    } finally { setRetrying(false) }
+  }
+
   if (visible.length === 0) return null
 
   return (
     <div className="fixed inset-x-0 top-0 z-50 flex flex-col items-center gap-3 p-4 pointer-events-none">
+      <button onClick={retryAuto} disabled={retrying}
+        className="pointer-events-auto text-xs bg-white border border-amber-400 text-amber-800 rounded-full px-3 py-1 shadow hover:bg-amber-50 disabled:opacity-60">
+        {retrying ? 'Εκτέλεση…' : `🔁 Δοκιμή αυτόματης ανάθεσης (${visible.length} σε αναμονή)`}
+      </button>
       {visible.map(a => (
         <div
           key={a.id}

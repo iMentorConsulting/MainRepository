@@ -678,7 +678,9 @@ def _handle_case_created(payload: CaseCreatedWebhook, db: Session) -> dict:
             return {"message": "OK", "id": assignment.id, "auto_accepted": True,
                     "assigned_to": auto_consultant.full_name}
     except Exception as _exc:
-        log.error("[portal-webhook] auto-assign failed for assignment %s: %s", assignment.id, _exc)
+        db.rollback()
+        log.exception("[portal-webhook] auto-assign failed for assignment %s (category=%r): %s",
+                      assignment.id, _prog_cat_for_assign, _exc)
 
     return {"message": "OK", "id": assignment.id}
 
@@ -1219,6 +1221,41 @@ def lookup_or_create_business(
 
 
 # ── Agent-facing endpoints ───────────────────────────────────────────────────
+@router.post("/retry-auto-assign")
+def retry_auto_assign(
+    current_user: CMUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Re-run the assignment rules for every PENDING portal assignment (admin only) and
+    report, per assignment, who it was given to or exactly why it could not be."""
+    if current_user.role != "admin":
+        raise HTTPException(status_code=403, detail="Μόνο για διαχειριστές")
+    from routes.cm_lead_assignment import pick_consultant_from_rules
+    pending = (db.query(CMPortalAssignment)
+               .filter(CMPortalAssignment.status == "pending")
+               .order_by(CMPortalAssignment.id).all())
+    results = []
+    for a in pending:
+        cat = _map_program_category(a.program_title)
+        row = {"id": a.id, "case_number": a.case_number, "program": a.program_title, "category": cat}
+        try:
+            user = pick_consultant_from_rules(cat, db)
+            if not user:
+                db.rollback()
+                row["result"] = "no_rule"
+            else:
+                _auto_accept_portal_assignment(a, user, db)
+                row["result"] = "assigned"
+                row["assigned_to"] = user.full_name
+        except Exception as exc:
+            db.rollback()
+            log.exception("[portal] retry-auto-assign failed for assignment %s", a.id)
+            row["result"] = "error"
+            row["error"] = f"{type(exc).__name__}: {exc}"[:300]
+        results.append(row)
+    return {"processed": len(pending), "results": results}
+
+
 @router.get("/pending")
 def list_pending(
     current_user: CMUser = Depends(get_current_user),
