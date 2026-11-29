@@ -15,7 +15,9 @@ import {
   EyeIcon, EyeSlashIcon, DocumentDuplicateIcon,
 } from '@heroicons/react/24/outline'
 import toast from 'react-hot-toast'
+import { Link } from 'react-router-dom'
 import LeadComms from '../components/LeadComms'
+import { useInbox } from '../inboxStore'
 
 export const LEAD_STATUSES = ['NEW LEAD', 'WORKED', 'CALL', 'HOT', 'ACTIVE', 'DEAL', 'CANCEL']
 
@@ -1274,6 +1276,7 @@ export default function Leads() {
   const [bulkAgentTarget, setBulkAgentTarget] = useState('')
   const [retryBusy, setRetryBusy] = useState(false)
   const isAdmin = getAuth()?.user?.role === 'admin'
+  const inbox = useInbox()
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -1664,7 +1667,7 @@ export default function Leads() {
                         : <span className="text-gray-300">—</span>}
                     </td>
                     <td className="px-2 py-1.5 min-w-[150px]">
-                      <div className="text-blue-600 hover:underline cursor-pointer font-medium" onClick={() => setExpandedId(isOpen ? null : lead.id)}>{lead.name || '—'}</div>
+                      <div className="flex items-center gap-1.5 flex-wrap"><div className="text-blue-600 hover:underline cursor-pointer font-medium" onClick={() => setExpandedId(isOpen ? null : lead.id)}>{lead.name || '—'}</div>{inbox.unread_by_lead?.[String(lead.id)] > 0 && <Link to={`/inbox?lead=${lead.id}`} title="Νέα μηνύματα — άνοιγμα" className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-violet-600 text-white text-[10px] font-bold animate-pulse">💬 {inbox.unread_by_lead[String(lead.id)]}</Link>}</div>
                       {lead.afm && <div className="flex items-center gap-1 text-[11px] text-gray-400">ΑΦΜ {lead.afm}<CopyBtn value={lead.afm} label="Αντιγραφή ΑΦΜ" /></div>}
                     </td>
                     <td className="px-2 py-1.5 min-w-[160px]">

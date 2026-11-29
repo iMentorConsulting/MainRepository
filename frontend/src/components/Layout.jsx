@@ -23,6 +23,7 @@ import {
   BanknotesIcon,
   CloudArrowUpIcon,
   BellAlertIcon,
+  ChatBubbleLeftRightIcon,
   UserPlusIcon,
   BookOpenIcon,
 } from '@heroicons/react/24/outline'
@@ -30,9 +31,12 @@ import { changePassword, getMyPayrollTargets } from '../api'
 import toast from 'react-hot-toast'
 import PortalAssignmentAlert from './PortalAssignmentAlert'
 import AutoAssignNotification from './AutoAssignNotification'
+import InboxNotifier from './InboxNotifier'
+import { useInbox } from '../inboxStore'
 
 const nav = [
   { to: '/', label: 'Dashboard', Icon: HomeIcon, exact: true, adminOnly: true },
+  { to: '/inbox', label: 'Εισερχόμενα', Icon: ChatBubbleLeftRightIcon, badge: 'inbox' },
   { to: '/workview', label: 'Γρήγορη Εργασία', Icon: TableCellsIcon },
   { to: '/leads', label: 'Leads', Icon: UserPlusIcon },
   { to: '/leads-stats', label: 'Leads — Στατιστικά', Icon: ChartBarSquareIcon, adminOnly: true },
@@ -139,6 +143,7 @@ export default function Layout({ auth, onLogout }) {
   const [showPwModal, setShowPwModal] = useState(false)
   const [showUserMenu, setShowUserMenu] = useState(false)
   const navigate = useNavigate()
+  const inbox = useInbox()
 
   const isAdmin = auth.user?.role === 'admin'
   const visibleNav = nav.filter(item => !item.adminOnly || isAdmin)
@@ -149,6 +154,7 @@ export default function Layout({ auth, onLogout }) {
     <div className="min-h-screen bg-gray-50 flex">
       <PortalAssignmentAlert />
       <AutoAssignNotification />
+      <InboxNotifier />
       {/* Sidebar */}
       <aside
         className={`fixed inset-y-0 left-0 z-40 w-64 bg-[#1e3a5f] text-white flex flex-col transition-transform duration-300
@@ -167,7 +173,7 @@ export default function Layout({ auth, onLogout }) {
 
         {/* Navigation */}
         <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
-          {visibleNav.map(({ to, label, Icon, exact }) => (
+          {visibleNav.map(({ to, label, Icon, exact, badge }) => (
             <NavLink
               key={to}
               to={to}
@@ -182,6 +188,9 @@ export default function Layout({ auth, onLogout }) {
             >
               <Icon className="w-5 h-5 shrink-0" />
               {label}
+              {badge === 'inbox' && inbox.unread_total > 0 && (
+                <span className="ml-auto min-w-[20px] text-center text-[11px] font-bold bg-red-500 text-white rounded-full px-1.5 py-0.5">{inbox.unread_total}</span>
+              )}
             </NavLink>
           ))}
         </nav>

@@ -1,0 +1,198 @@
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import toast from 'react-hot-toast'
+import {
+  getInboxConversations, getInboxThread, markInboxRead, sendInboxMessage, getInboxSummary,
+  setupChatwootWebhook, pollInboxNow, createLeadFromUnmatched, getAuth,
+} from '../api'
+import { setInboxSummary, useInbox } from '../inboxStore'
+
+const fmtTime = (iso) => {
+  try {
+    const d = new Date(iso); const now = new Date()
+    const same = d.toDateString() === now.toDateString()
+    return same ? d.toLocaleTimeString('el-GR', { hour: '2-digit', minute: '2-digit' })
+      : d.toLocaleDateString('el-GR', { day: '2-digit', month: '2-digit' })
+  } catch { return '' }
+}
+const fmtFull = (iso) => { try { return new Date(iso).toLocaleString('el-GR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) } catch { return iso } }
+const chIcon = (c) => (c === 'viber' ? '💜' : '✉️')
+
+function Bubble({ m }) {
+  const out = m.direction === 'out'
+  const [open, setOpen] = useState(false)
+  if (m.channel === 'email') {
+    const long = (m.text || '').length > 280
+    return (
+      <div className={`flex ${out ? 'justify-end' : 'justify-start'}`}>
+        <div className={`max-w-[85%] rounded-xl border p-3 text-sm ${out ? 'bg-blue-50 border-blue-200' : 'bg-amber-50 border-amber-200'}`}>
+          <div className="text-[10px] text-gray-500 mb-1">✉️ Email · {out ? `→ ${m.sent_by || 'εξερχόμενο'}` : '← εισερχόμενο'} · {fmtFull(m.ts)}</div>
+          <div className="font-semibold text-gray-800">{m.subject}</div>
+          <div className="mt-1 text-gray-700 whitespace-pre-wrap break-words">{open || !long ? m.text : `${m.text.slice(0, 280)}…`}</div>
+          {long && <button onClick={() => setOpen(o => !o)} className="text-[11px] text-blue-600 hover:underline mt-1">{open ? 'Λιγότερα' : 'Περισσότερα'}</button>}
+          {m.attachments?.length > 0 && <div className="mt-1 text-[11px] text-gray-500">📎 {m.attachments.map(a => a.name || a.type).join(', ')}</div>}
+        </div>
+      </div>
+    )
+  }
+  return (
+    <div className={`flex ${out ? 'justify-end' : 'justify-start'}`}>
+      <div className={`max-w-[75%] rounded-2xl px-3 py-1.5 text-sm ${out ? 'bg-violet-500 text-white' : 'bg-white border text-gray-800'}`}>
+        <div className={`text-[10px] mb-0.5 ${out ? 'text-violet-100' : 'text-gray-400'}`}>💜 Viber{m.sent_by ? ` · ${m.sent_by}` : ''} · {fmtFull(m.ts)}</div>
+        <div className="whitespace-pre-wrap break-words">{m.text || (m.attachments?.length ? '📎 συνημμένο' : '')}</div>
+        {m.attachments?.map((a, i) => a.url && <a key={i} href={a.url} target="_blank" rel="noreferrer" className={`block text-[11px] underline ${out ? 'text-white' : 'text-blue-600'}`}>📎 {a.type || 'αρχείο'}</a>)}
+      </div>
+    </div>
+  )
+}
+
+export default function InboxPage() {
+  const isAdmin = getAuth()?.user?.role === 'admin'
+  const [params, setParams] = useSearchParams()
+  const selected = params.get('lead') ? Number(params.get('lead')) : null
+  const [filter, setFilter] = useState('all')
+  const [q, setQ] = useState('')
+  const [list, setList] = useState([])
+  const [loadingList, setLoadingList] = useState(false)
+  const [thread, setThread] = useState(null)
+  const [loadingThread, setLoadingThread] = useState(false)
+  const [channel, setChannel] = useState('viber')
+  const [text, setText] = useState('')
+  const [subject, setSubject] = useState('')
+  const [sending, setSending] = useState(false)
+  const [warn, setWarn] = useState('')
+  const inbox = useInbox()
+  const endRef = useRef(null)
+
+  const loadList = useCallback(async () => {
+    setLoadingList(true)
+    try { setList(await getInboxConversations({ filter, q: q || undefined })) } catch { /* silent */ } finally { setLoadingList(false) }
+  }, [filter, q])
+  useEffect(() => { const t = setTimeout(loadList, q ? 300 : 0); return () => clearTimeout(t) }, [loadList, q])
+  // refresh the list when new messages arrive
+  useEffect(() => { if (inbox.loaded) loadList() }, [inbox.unread_total]) // eslint-disable-line
+
+  const refreshSummary = async () => { try { setInboxSummary(await getInboxSummary()) } catch { /* ignore */ } }
+
+  const openThread = useCallback(async (leadId, quiet = false) => {
+    if (!quiet) setLoadingThread(true)
+    try {
+      const t = await getInboxThread(leadId)
+      setThread(t)
+      if (!quiet) setChannel(t.last_inbound_channel || (t.lead.phone ? 'viber' : 'email'))
+      if (t.messages.some(m => m.direction === 'in' && !m.is_read)) {
+        const r = await markInboxRead(leadId)
+        if (r.warnings?.length) setWarn(r.warnings.join(' · '))
+        setThread(prev => prev && ({ ...prev, messages: prev.messages.map(m => ({ ...m, is_read: true })) }))
+        refreshSummary(); loadList()
+      }
+    } catch (e) { toast.error(e.response?.data?.detail || 'Σφάλμα φόρτωσης συνομιλίας'); setThread(null) }
+    finally { setLoadingThread(false) }
+  }, [loadList])
+
+  useEffect(() => { if (selected) { setWarn(''); setText(''); setSubject(''); openThread(selected) } else setThread(null) }, [selected]) // eslint-disable-line
+  // new message in the open conversation
+  useEffect(() => { if (selected && inbox.unread_by_lead?.[String(selected)]) openThread(selected, true) }, [inbox.unread_by_lead]) // eslint-disable-line
+  useEffect(() => { endRef.current?.scrollIntoView({ block: 'end' }) }, [thread?.messages?.length])
+
+  const send = async () => {
+    if (!text.trim() || !selected) return
+    setSending(true)
+    try {
+      await sendInboxMessage(selected, { channel, text: text.trim(), subject: channel === 'email' && subject.trim() ? subject.trim() : undefined })
+      setText(''); setSubject('')
+      await openThread(selected, true); loadList()
+    } catch (e) { toast.error(e.response?.data?.detail || 'Αποτυχία αποστολής') } finally { setSending(false) }
+  }
+
+  const grouped = useMemo(() => thread?.messages || [], [thread])
+  const FILTERS = [['all', 'Όλα'], ['unread', 'Μη διαβασμένα'], ['viber', 'Viber'], ['email', 'Email'], ...(isAdmin ? [['nolead', `Χωρίς lead${inbox.unread_nolead ? ` (${inbox.unread_nolead})` : ''}`]] : [])]
+
+  return (
+    <div className="flex flex-col h-[calc(100vh-4rem)] md:h-screen">
+      <div className="flex flex-wrap items-center gap-2 px-4 py-2 border-b bg-white">
+        <h1 className="text-lg font-bold text-gray-900 mr-2">Εισερχόμενα</h1>
+        {FILTERS.map(([k, l]) => (
+          <button key={k} onClick={() => setFilter(k)} className={`px-3 py-1 rounded-full text-xs border ${filter === k ? 'bg-violet-100 border-violet-400 text-violet-700' : 'bg-white border-gray-300 text-gray-600'}`}>{l}</button>
+        ))}
+        <input value={q} onChange={e => setQ(e.target.value)} placeholder="Αναζήτηση…" className="ml-2 text-xs border rounded-lg px-2 py-1 w-40" />
+        <div className="ml-auto flex flex-wrap gap-2">
+          {'Notification' in window && Notification.permission === 'default' && (
+            <button onClick={() => Notification.requestPermission()} className="text-xs border rounded px-2 py-1 hover:bg-gray-50">🔔 Ειδοποιήσεις browser</button>
+          )}
+          {isAdmin && <>
+            <button onClick={async () => { try { const r = await setupChatwootWebhook(); toast.success(r.already ? 'Το webhook Chatwoot υπάρχει ήδη' : 'Το webhook Chatwoot συνδέθηκε') } catch (e) { toast.error(e.response?.data?.detail || 'Σφάλμα') } }} className="text-xs border rounded px-2 py-1 hover:bg-gray-50">🔗 Σύνδεση Chatwoot</button>
+            <button onClick={async () => { try { const r = await pollInboxNow(); toast.success(`Gmail: ${r.stored ?? 0} νέα · ${r.skipped || 'ok'}`); loadList(); refreshSummary() } catch (e) { toast.error(e.response?.data?.detail || 'Σφάλμα') } }} className="text-xs border rounded px-2 py-1 hover:bg-gray-50">↻ Έλεγχος Gmail τώρα</button>
+          </>}
+        </div>
+      </div>
+
+      <div className="flex flex-1 min-h-0">
+        {/* Conversation list */}
+        <div className={`${selected ? 'hidden md:block' : 'block'} w-full md:w-80 border-r bg-white overflow-y-auto`}>
+          {loadingList && list.length === 0 && <div className="p-4 text-xs text-gray-400">Φόρτωση…</div>}
+          {!loadingList && list.length === 0 && <div className="p-4 text-xs text-gray-400">Δεν υπάρχουν συνομιλίες.</div>}
+          {list.map(c => (
+            <div key={`${c.lead_id || c.contact}-${c.channel || ''}`}
+              onClick={() => c.lead_id && setParams({ lead: c.lead_id })}
+              className={`px-3 py-2.5 border-b cursor-pointer hover:bg-violet-50/50 ${selected === c.lead_id ? 'bg-violet-50' : ''}`}>
+              <div className="flex items-center gap-2">
+                <span className={`text-sm truncate ${c.unread ? 'font-bold text-gray-900' : 'font-medium text-gray-700'}`}>{c.name}</span>
+                <span className="ml-auto text-[10px] text-gray-400 shrink-0">{fmtTime(c.last_ts)}</span>
+              </div>
+              <div className="flex items-center gap-2 mt-0.5">
+                <span className={`text-xs truncate ${c.unread ? 'text-gray-800' : 'text-gray-500'}`}>{c.channel ? chIcon(c.channel) : ''} {c.direction === 'out' ? 'Εσείς: ' : ''}{c.snippet}</span>
+                {c.unread > 0 && <span className="ml-auto shrink-0 text-[10px] font-bold bg-violet-600 text-white rounded-full px-1.5 py-0.5">{c.unread}</span>}
+              </div>
+              {c.program && <div className="text-[10px] text-gray-400 mt-0.5 truncate">{c.program_title || c.program}{isAdmin && c.assigned_name ? ` · ${c.assigned_name}` : ''}</div>}
+              {filter === 'nolead' && isAdmin && (
+                <button onClick={async (e) => { e.stopPropagation(); try { const r = await createLeadFromUnmatched({ contact: c.contact, name: c.name, channel: c.channel }); toast.success('Δημιουργήθηκε lead'); setParams({ lead: r.lead_id }); setFilter('all') } catch (er) { toast.error(er.response?.data?.detail || 'Σφάλμα') } }}
+                  className="mt-1 text-[11px] text-blue-600 hover:underline">➕ Δημιουργία lead</button>
+              )}
+            </div>
+          ))}
+        </div>
+
+        {/* Thread */}
+        <div className={`${selected ? 'flex' : 'hidden md:flex'} flex-1 flex-col min-w-0 bg-gray-50`}>
+          {!selected && <div className="m-auto text-sm text-gray-400">Επιλέξτε συνομιλία</div>}
+          {selected && (
+            <>
+              <div className="flex items-center gap-2 px-4 py-2 border-b bg-white">
+                <button onClick={() => setParams({})} className="md:hidden text-sm text-blue-600">←</button>
+                <div className="min-w-0">
+                  <div className="font-semibold text-gray-900 truncate">{thread?.lead?.name || '…'}</div>
+                  <div className="text-[11px] text-gray-500 truncate">{thread?.lead?.program} · {thread?.lead?.phone || '—'} · {thread?.lead?.email || '—'}</div>
+                </div>
+                <a href={`/leads?q=${encodeURIComponent(thread?.lead?.name || '')}`} className="ml-auto text-xs text-blue-600 hover:underline shrink-0">Καρτέλα lead</a>
+              </div>
+              {warn && <div className="mx-4 mt-2 text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded p-2">{warn}</div>}
+              <div className="flex-1 overflow-y-auto p-4 space-y-2">
+                {loadingThread && <div className="text-xs text-gray-400">Φόρτωση ιστορικού…</div>}
+                {!loadingThread && grouped.length === 0 && <div className="text-xs text-gray-400">Δεν υπάρχουν μηνύματα (τελευταίοι 3 μήνες).</div>}
+                {grouped.map(m => <Bubble key={m.id} m={m} />)}
+                <div ref={endRef} />
+              </div>
+              <div className="border-t bg-white p-3">
+                <div className="flex items-center gap-2 mb-2">
+                  {[['viber', '💜 Viber', !!thread?.lead?.phone], ['email', '✉️ Email', !!thread?.lead?.email]].map(([k, l, ok]) => (
+                    <button key={k} disabled={!ok} onClick={() => setChannel(k)} className={`px-3 py-1 rounded-full text-xs border disabled:opacity-40 ${channel === k ? 'bg-violet-100 border-violet-400 text-violet-700' : 'bg-white border-gray-300 text-gray-600'}`}>{l}</button>
+                  ))}
+                  {channel === 'viber' && <span className="ml-auto text-[11px] text-gray-400">{text.length}/1000</span>}
+                </div>
+                {channel === 'email' && <input value={subject} onChange={e => setSubject(e.target.value)} placeholder="Θέμα (προαιρετικό — αλλιώς «Re: …»)" className="w-full mb-2 text-sm border rounded-lg px-3 py-1.5" />}
+                <div className="flex gap-2">
+                  <textarea value={text} onChange={e => setText(e.target.value)} rows={3} maxLength={channel === 'viber' ? 1000 : 20000}
+                    onKeyDown={e => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') send() }}
+                    placeholder={channel === 'viber' ? 'Απάντηση Viber… (Ctrl+Enter για αποστολή)' : 'Απάντηση email… (Ctrl+Enter για αποστολή)'}
+                    className="flex-1 text-sm border rounded-lg px-3 py-2 resize-none focus:ring-2 focus:ring-violet-400" />
+                  <button onClick={send} disabled={sending || !text.trim()} className="self-end px-4 py-2 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-sm font-semibold disabled:opacity-50">{sending ? '…' : 'Αποστολή'}</button>
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}

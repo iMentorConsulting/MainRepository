@@ -377,3 +377,13 @@ export const sendFollowupTestEmail = (step) => api.post('/api/cm/followup/test-e
 // Omni-channel timeline (Viber via Chatwoot + Gmail)
 export const getLeadComms = (id, days = 90) => api.get(`/api/cm/comms/lead/${id}`, { params: { days } }).then(r => r.data)
 export const getCommsEmailBody = (mailbox, messageId) => api.get(`/api/cm/comms/email/${encodeURIComponent(mailbox)}/${messageId}`).then(r => r.data)
+
+// Unified inbox (Viber via Chatwoot + Gmail)
+export const getInboxSummary = () => api.get('/api/cm/inbox/summary').then(r => r.data)
+export const getInboxConversations = (params) => api.get('/api/cm/inbox/conversations', { params }).then(r => r.data)
+export const getInboxThread = (leadId) => api.get(`/api/cm/inbox/lead/${leadId}`).then(r => r.data)
+export const markInboxRead = (leadId) => api.post(`/api/cm/inbox/lead/${leadId}/read`).then(r => r.data)
+export const sendInboxMessage = (leadId, data) => api.post(`/api/cm/inbox/lead/${leadId}/send`, data).then(r => r.data)
+export const setupChatwootWebhook = () => api.post('/api/cm/inbox/setup-chatwoot-webhook').then(r => r.data)
+export const pollInboxNow = () => api.post('/api/cm/inbox/poll-now').then(r => r.data)
+export const createLeadFromUnmatched = (data) => api.post('/api/cm/inbox/unmatched/create-lead', data).then(r => r.data)
