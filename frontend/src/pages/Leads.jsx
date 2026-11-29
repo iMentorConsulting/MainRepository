@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useRef, Fragment, useMemo } from 'rea
 import {
   getLeads, getLeadFilterOptions, getLead, createLead, updateLead, deleteLead,
   getLeadComments, addLeadComment, editLeadComment, deleteLeadComment,
-  sendLeadMessage, bulkSendLeadMessage, bulkOnboardLeads, convertLeadToCase, startLeadErmis, resendLeadErmisLink, bulkStartErmis, bulkResendErmis, getLeadDuplicates, mergeLeads,
+  sendLeadMessage, bulkSendLeadMessage, bulkOnboardLeads, convertLeadToCase, startLeadErmis, resendLeadErmisLink, bulkStartErmis, bulkResendErmis, bulkAssignLeads, getLeadDuplicates, mergeLeads,
   retryErmisErrors, backfillErmisTranscripts, fetchLeadErmisTranscript, getAuth, dedupLeads, normalizeConsultants, upgradeWorkedLeads, downgradeWorkedLeads,
   sendLeadToFinance, cloneLead,
   getMessageTemplates, getAllMessageTemplates, createMessageTemplate, updateMessageTemplate, deleteMessageTemplate,
@@ -1267,6 +1267,7 @@ export default function Leads() {
   const [selectedIds, setSelectedIds] = useState(new Set())
   const [bulkBusy, setBulkBusy] = useState(false)
   const [bulkStatusTarget, setBulkStatusTarget] = useState('')
+  const [bulkAgentTarget, setBulkAgentTarget] = useState('')
   const [retryBusy, setRetryBusy] = useState(false)
   const isAdmin = getAuth()?.user?.role === 'admin'
 
@@ -1446,6 +1447,25 @@ export default function Leads() {
       load()
     } catch (e) {
       toast.error('Σφάλμα ενημέρωσης status', { id: tid })
+    } finally { setBulkBusy(false) }
+  }
+
+  const handleBulkAssign = async (value) => {
+    if (!value) return
+    const ids = [...selectedIds]
+    const agentId = value === 'none' ? null : Number(value)
+    const agentName = agentId === null ? 'χωρίς σύμβουλο' : ((options.agents || []).find(a => a.id === agentId)?.name || '')
+    if (!confirm(`Ανάθεση ${ids.length} leads σε: ${agentName};`)) { setBulkAgentTarget(''); return }
+    setBulkBusy(true)
+    const tid = toast.loading(`Ανάθεση ${ids.length} leads…`)
+    try {
+      const res = await bulkAssignLeads(ids, agentId)
+      toast.success(`${res.updated} leads → ${agentName}`, { id: tid })
+      setSelectedIds(new Set())
+      setBulkAgentTarget('')
+      load()
+    } catch (e) {
+      toast.error(e.response?.data?.detail || 'Σφάλμα ανάθεσης', { id: tid })
     } finally { setBulkBusy(false) }
   }
 
@@ -1682,7 +1702,7 @@ export default function Leads() {
 
       {/* Floating bulk action bar */}
       {selectedIds.size > 0 && (
-        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 flex items-center gap-3 bg-gray-900 text-white px-5 py-3 rounded-2xl shadow-2xl border border-gray-700">
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 flex flex-wrap justify-center max-w-[96vw] items-center gap-3 bg-gray-900 text-white px-5 py-3 rounded-2xl shadow-2xl border border-gray-700">
           <span className="text-sm font-semibold">{selectedIds.size} επιλεγμένα leads</span>
           <button
             onClick={() => setShowBulkSend(true)}
@@ -1722,6 +1742,18 @@ export default function Leads() {
             >
               <option value="">Αλλαγή Status…</option>
               {LEAD_STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
+            </select>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <select
+              value={bulkAgentTarget}
+              onChange={e => { setBulkAgentTarget(e.target.value); handleBulkAssign(e.target.value) }}
+              disabled={bulkBusy}
+              className="text-sm bg-gray-700 text-white border border-gray-500 rounded-xl px-3 py-1.5 cursor-pointer disabled:opacity-50 focus:outline-none"
+            >
+              <option value="">Αλλαγή Συμβούλου…</option>
+              {(options.agents || []).map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
+              <option value="none">— Χωρίς σύμβουλο —</option>
             </select>
           </div>
           <button onClick={() => setSelectedIds(new Set())} className="text-gray-400 hover:text-white text-sm px-2 py-1 rounded-lg">

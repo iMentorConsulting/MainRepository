@@ -1871,6 +1871,36 @@ def send_to_lead(
 
 # ── Bulk message to multiple leads ─────────────────────────────────────────
 
+class BulkAssignReq(BaseModel):
+    lead_ids: List[int]
+    agent_id: Optional[int] = None   # None → remove the consultant
+
+
+@router.post("/bulk-assign")
+def bulk_assign_leads(
+    req: BulkAssignReq,
+    current_user: CMUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Assign (or un-assign) one consultant to many leads in a single transaction."""
+    if not req.lead_ids:
+        raise HTTPException(status_code=400, detail="Δεν επιλέχθηκαν leads")
+    agent = None
+    if req.agent_id is not None:
+        agent = db.query(CMUser).filter(CMUser.id == req.agent_id).first()
+        if not agent:
+            raise HTTPException(status_code=404, detail="Ο σύμβουλος δεν βρέθηκε")
+    leads = db.query(CMLead).filter(CMLead.id.in_(req.lead_ids)).all()
+    for l in leads:
+        l.assigned_agent_id = agent.id if agent else None
+        l.assigned_name = agent.full_name if agent else None
+    db.commit()
+    log.info("[bulk-assign] %s assigned %d leads → %s", current_user.full_name, len(leads),
+             agent.full_name if agent else "(none)")
+    return {"updated": len(leads), "requested": len(req.lead_ids),
+            "assigned_name": agent.full_name if agent else None}
+
+
 class BulkNotifyReq(BaseModel):
     lead_ids: list
     notification_type: str  # viber | email | both
