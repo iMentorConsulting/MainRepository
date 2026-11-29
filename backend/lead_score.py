@@ -265,6 +265,10 @@ def evaluate(lead, has_business_profile: bool = False, klados: Optional[str] = N
 
     cap = 100
 
+    li = getattr(lead, "last_inbound_at", None)
+    if li and (now - li).days <= 14:
+        add(12, "απάντησε σε Viber/email")
+
     # ── Ταμείο Μικροπιστώσεων: the 4 eligibility answers + how far the chat went ──
     if is_mikro:
         ans = mikro_answers(lead.program_fields)

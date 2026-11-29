@@ -153,6 +153,7 @@ def _due_filter(settings: dict, now: datetime):
     conds = [
         CMLead.status == "NEW LEAD",
         CMLead.do_not_contact.isnot(True),
+        CMLead.last_inbound_at.is_(None),          # the client already answered somewhere — not an ignored lead
         func.coalesce(CMLead.followup_step, 0) < MAX_STEPS,
         or_(CMLead.phone.isnot(None), CMLead.email.isnot(None)),
         or_(CMLead.ermis_status.is_(None), CMLead.ermis_status != "ineligible"),

@@ -38,6 +38,7 @@ from routes.cm_dypa_hiring import router as cm_dypa_hiring_router
 from routes.cm_webhook import router_public as cm_webhook_public_router, router_admin as cm_webhook_admin_router
 from followup import router_admin as followup_admin_router, router_public as followup_public_router
 from comms import router as comms_router
+from inbox import router as inbox_router, router_public as inbox_public_router
 from routes.cm_meta_leads import router_public as cm_meta_public_router, router_admin as cm_meta_admin_router, router_log as cm_meta_log_router, router_capi as cm_meta_capi_router
 from routes.cm_message_templates import router as cm_message_templates_router
 from routes.cm_doc_library import router as cm_doc_library_router
@@ -83,6 +84,7 @@ try:
         for _ddl in (
             "ALTER TABLE cm_leads ADD COLUMN IF NOT EXISTS score INTEGER",
             "ALTER TABLE cm_leads ADD COLUMN IF NOT EXISTS score_info TEXT",
+            "ALTER TABLE cm_leads ADD COLUMN IF NOT EXISTS last_inbound_at TIMESTAMP",
             "ALTER TABLE cm_leads ADD COLUMN IF NOT EXISTS followup_step INTEGER DEFAULT 0",
             "ALTER TABLE cm_leads ADD COLUMN IF NOT EXISTS followup_last_at TIMESTAMP",
             "ALTER TABLE cm_leads ADD COLUMN IF NOT EXISTS do_not_contact BOOLEAN DEFAULT FALSE",
@@ -1097,6 +1099,17 @@ def _run_lead_scoring():
         print(f"[scheduler] lead scoring ERROR: {e}")
 
 
+def _run_inbox_poll():
+    try:
+        from database import SessionLocal as _SL
+        from inbox import poll_gmail
+        res = poll_gmail(_SL)
+        if res.get("stored"):
+            print(f"[scheduler] inbox: {res['stored']} new emails stored")
+    except Exception as e:
+        print(f"[scheduler] inbox poll ERROR: {e}")
+
+
 def _run_followups():
     try:
         from database import SessionLocal as _SL
@@ -1127,6 +1140,8 @@ import datetime as _dtmod
 _scheduler.add_job(_run_lead_scoring, "interval", minutes=15, id="lead_scoring",
                    max_instances=1, coalesce=True,
                    next_run_time=_dtmod.datetime.now(_athens_tz) + _dtmod.timedelta(seconds=45))
+_scheduler.add_job(_run_inbox_poll, "interval", seconds=60, id="inbox_gmail_poll",
+                   max_instances=1, coalesce=True)
 _scheduler.add_job(_run_followups, "interval", minutes=10, id="lead_followups",
                    max_instances=1, coalesce=True)
 _scheduler.add_job(_run_pending_assignment_retry, "interval", minutes=2, id="pending_assign_retry",
@@ -1179,6 +1194,8 @@ app.include_router(cm_webhook_admin_router)
 app.include_router(followup_admin_router)
 app.include_router(followup_public_router)
 app.include_router(comms_router)
+app.include_router(inbox_router)
+app.include_router(inbox_public_router)
 app.include_router(cm_meta_public_router)
 app.include_router(cm_meta_admin_router)
 app.include_router(cm_meta_log_router)

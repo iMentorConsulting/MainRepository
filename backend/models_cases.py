@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Float, Boolean, Date, DateTime, Text, ForeignKey, JSON, LargeBinary
+from sqlalchemy import Column, Integer, String, Float, Boolean, Date, DateTime, Text, ForeignKey, JSON, LargeBinary, UniqueConstraint
 from sqlalchemy.orm import relationship, deferred, backref
 from database import Base
 from datetime import datetime
@@ -693,6 +693,7 @@ class CMLead(Base):
     followup_step = Column(Integer, default=0)            # follow-ups already sent (0-3)
     followup_last_at = Column(DateTime, nullable=True)
     do_not_contact = Column(Boolean, default=False)       # client opted out of automated messages
+    last_inbound_at = Column(DateTime, nullable=True)     # last time the client wrote to us (Viber/email)
 
     # Accountant office that referred this lead via LOGISTIS (null = direct client)
     accountant_office = Column(String(200), nullable=True)
@@ -994,3 +995,39 @@ class CMLeadAssignmentRule(Base):
     created_at = Column(DateTime, default=datetime.utcnow)
 
     consultant = relationship("CMUser", foreign_keys=[consultant_id])
+
+
+
+class CMInboxMessage(Base):
+    """Every Viber (Chatwoot) / email (Gmail) message we exchange with a client, stored in CM
+    so consultants can be notified, mark things read and reply without opening Chatwoot/Gmail."""
+    __tablename__ = "cm_inbox_messages"
+
+    id = Column(Integer, primary_key=True, index=True)
+    lead_id = Column(Integer, ForeignKey("cm_leads.id", ondelete="SET NULL"), nullable=True, index=True)
+    channel = Column(String(10), nullable=False)          # viber | email
+    direction = Column(String(3), nullable=False)         # in | out
+    external_id = Column(String(250), nullable=False)     # cw-<conv>-<msg> | gm-<mailbox>-<id> | cm-<uuid>
+    conv_ref = Column(String(120))                        # Chatwoot conversation id | Gmail thread id
+    contact = Column(String(200), index=True)             # phone digits | email address
+    contact_name = Column(String(200))
+    subject = Column(String(500))
+    text = Column(Text)
+    attachments = Column(JSON, nullable=True)
+    mailbox = Column(String(200))
+    rfc_message_id = Column(String(400))
+    ts = Column(DateTime, nullable=False, index=True)
+    is_read = Column(Boolean, default=False, index=True)
+    read_at = Column(DateTime, nullable=True)
+    read_by = Column(Integer, nullable=True)
+    sent_by = Column(String(120))
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    __table_args__ = (UniqueConstraint("channel", "external_id", name="uq_inbox_channel_external"),)
+
+
+class CMInboxHydration(Base):
+    """Marks that a lead's recent history was copied from Chatwoot/Gmail into cm_inbox_messages."""
+    __tablename__ = "cm_inbox_hydration"
+    lead_id = Column(Integer, primary_key=True)
+    at = Column(DateTime, default=datetime.utcnow)
