@@ -1630,7 +1630,8 @@ export default function Leads() {
               <tr><td colSpan={COLS} className="text-center py-10 text-gray-400">Δεν βρέθηκαν leads</td></tr>
             ) : data.items.map(lead => {
               const isOpen = expandedId === lead.id
-              const commentPreview = lead.last_comment?.content || lead.notes
+              const act = lead.last_activity
+              const commentPreview = act?.text || lead.last_comment?.content || lead.notes
               return (
                 <Fragment key={lead.id}>
                   <tr className={`border-b hover:bg-blue-50/30 align-top ${STATUS_ROW[lead.status] || ''} ${selectedIds.has(lead.id) ? 'ring-1 ring-inset ring-indigo-300 bg-indigo-50/30' : ''}`}>
@@ -1697,7 +1698,16 @@ export default function Leads() {
                     </td>
                     <td className="px-2 py-1.5 whitespace-nowrap text-gray-500 text-xs">{fmtDate(lead.created_at)}</td>
                     <td className="px-2 py-1.5 min-w-[200px] max-w-[320px]">
-                      {commentPreview ? <div className="text-xs text-gray-600 break-words leading-relaxed line-clamp-4">{stripMarkup(commentPreview)}</div> : <span className="text-gray-300 text-xs">—</span>}
+                      {commentPreview ? (
+                        <div className={`text-xs break-words leading-relaxed line-clamp-4 ${act?.unread ? 'text-gray-900 font-semibold' : 'text-gray-600'}`}>
+                          {act && (
+                            <span className="mr-1 select-none" title={act.kind === 'comment' ? 'Σχόλιο' : `${act.kind === 'viber' ? 'Viber' : 'Email'} ${act.direction === 'in' ? 'εισερχόμενο' : 'εξερχόμενο'}`}>
+                              {act.kind === 'comment' ? '📝' : act.kind === 'viber' ? '💜' : '✉️'}{act.kind !== 'comment' ? (act.direction === 'in' ? '←' : '→') : ''}
+                            </span>
+                          )}
+                          {stripMarkup(commentPreview)}
+                        </div>
+                      ) : <span className="text-gray-300 text-xs">—</span>}
                     </td>
                     <td className="px-2 py-1.5">
                       {lead.ermis_status ? <span className={`text-xs font-semibold rounded-full px-2 py-0.5 ${ERMIS_BADGE[lead.ermis_status] || 'bg-gray-100'}`} title={lead.ermis_status === 'error' ? (lead.ermis_error || 'Σφάλμα') : ''}>{lead.ermis_status}</span> : <span className="text-gray-300 text-xs">—</span>}

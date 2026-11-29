@@ -367,7 +367,7 @@ def _comment_to_dict(c: CMLeadComment) -> dict:
 
 
 def lead_to_dict(l: CMLead, include_comments: bool = False, last_comment: dict = None,
-                 matched_programs: list = None) -> dict:
+                 matched_programs: list = None, last_activity: dict = None) -> dict:
     transcript = None
     if l.ermis_transcript:
         try:
@@ -426,6 +426,7 @@ def lead_to_dict(l: CMLead, include_comments: bool = False, last_comment: dict =
         "created_at": l.created_at.isoformat() if l.created_at else None,
         "updated_at": l.updated_at.isoformat() if l.updated_at else None,
         "last_comment": last_comment,
+        "last_activity": last_activity,
         "matched_programs": matched_programs or [],
     }
     if include_comments:
@@ -632,6 +633,26 @@ def list_leads(
                     "created_at": (c.created_at.isoformat() + "Z") if c.created_at else None,
                 }
 
+    # "Last activity" = the newest of: consultant comment / Viber / email (one extra query for the page)
+    activity: dict = {}
+    for lid, c in last_map.items():
+        activity[lid] = {"kind": "comment", "direction": None, "text": c["content"],
+                         "author": c["author_name"], "created_at": c["created_at"], "unread": False}
+    if lead_ids:
+        from models_cases import CMInboxMessage as _IM
+        newest = (db.query(_IM).filter(_IM.lead_id.in_(lead_ids))
+                  .distinct(_IM.lead_id).order_by(_IM.lead_id, _IM.ts.desc()).all())
+        for m in newest:
+            iso = m.ts.isoformat() + "Z"
+            cur = activity.get(m.lead_id)
+            if cur is None or (cur["created_at"] or "") < iso:
+                txt = m.text or ""
+                if m.channel == "email" and m.subject:
+                    txt = f"{m.subject} — {txt}" if txt else m.subject
+                activity[m.lead_id] = {"kind": m.channel, "direction": m.direction, "text": txt[:400],
+                                       "author": m.sent_by or m.contact_name, "created_at": iso,
+                                       "unread": bool(m.direction == "in" and not m.is_read)}
+
     # Matched programs per lead (by ΑΦΜ), from the cached AADE business profiles.
     # Only include programs LOGISTIS marked as eligible; exclude any entry whose
     # status string contains an ineligibility keyword (case-insensitive).
@@ -662,7 +683,8 @@ def list_leads(
     return {
         "items": [
             lead_to_dict(l, last_comment=last_map.get(l.id),
-                         matched_programs=prog_map.get((l.afm or "").strip()))
+                         matched_programs=prog_map.get((l.afm or "").strip()),
+                         last_activity=activity.get(l.id))
             for l in rows
         ],
         "total": total,
