@@ -272,7 +272,7 @@ def _build_ermis_email(db, lead: CMLead, prog_label: str, chat_url: str) -> str:
             '<p style="margin:0 0 4px;font-size:12px;color:#9ca3af;">Τα στοιχεία που έχουμε για εσάς</p>'
             f'<table role="presentation" style="border-collapse:collapse;">{trs}</table></div>'
         )
-    consultant_html = _consultant_block_html(lead.assigned_name)
+    consultant_html = _consultant_block_html(lead.assigned_name, _booking_url(db, lead))
     body = (
         f'<p style="margin:0 0 12px;font-size:15px;">📩 Λάβαμε το ενδιαφέρον σας για το πρόγραμμα '
         f'<b style="color:#1e3a5f;">{prog_label}</b>.</p>'
@@ -301,15 +301,34 @@ _PHONE_DISPLAY = "2810 363007"
 _PHONE_TEL = "+302810363007"
 
 
-def _consultant_block_html(assigned_name: Optional[str]) -> str:
-    """Consultant line + a prominent, tap-to-call phone number."""
+def _booking_url(db, lead) -> str:
+    try:
+        from followup_settings import booking_url_for
+        return booking_url_for(db, lead)
+    except Exception:
+        return ""
+
+
+def _booking_line(db, lead) -> str:
+    u = _booking_url(db, lead)
+    return f"📅 Κλείστε ραντεβού με τον σύμβουλο: {u}\n" if u else ""
+
+
+def _consultant_block_html(assigned_name: Optional[str], booking_url: str = "") -> str:
+    """Consultant line + (optional) booking button + a prominent, tap-to-call phone number."""
     who = ""
     if assigned_name:
         art = {"ο": "Ο", "η": "Η"}.get(_consultant_article(assigned_name), "Ο/Η")
         who = (f'<p style="margin:0 0 12px;color:#374151;font-size:15px;">📞 {art} σύμβουλός μας '
                f'<b>{_consultant_short(assigned_name)}</b> θα επικοινωνήσει σύντομα μαζί σας.</p>')
+    book = (
+        f'<div style="text-align:center;margin:0 0 14px;">'
+        f'<a href="{booking_url}" style="background:#ffffff;color:#1e3a5f;text-decoration:none;'
+        f'padding:12px 26px;border-radius:50px;font-weight:bold;font-size:15px;display:inline-block;'
+        f'border:2px solid #1e3a5f;">📅 Κλείστε ραντεβού με τον σύμβουλο</a></div>'
+    ) if booking_url else ""
     return (
-        who +
+        who + book +
         '<div style="background:#f9fafb;border:1px solid #e5e7eb;border-radius:8px;padding:14px;text-align:center;">'
         '<p style="margin:0 0 4px;font-size:12px;color:#6b7280;">Για άμεση επικοινωνία καλέστε μας</p>'
         f'<a href="tel:{_PHONE_TEL}" style="font-size:22px;font-weight:bold;color:#1e3a5f;text-decoration:none;">'
@@ -354,7 +373,7 @@ def _send_combined_ermis_message(
     _cg  = _consultant_display(primary_lead.assigned_name)
     consultant_line = (f"📞 {_art} {_consultant_short(primary_lead.assigned_name)} από την i-Mentor θα επικοινωνήσει σύντομα μαζί σας.\n"
                        if primary_lead.assigned_name else "")
-    consultant_html = _consultant_block_html(primary_lead.assigned_name)
+    consultant_html = _consultant_block_html(primary_lead.assigned_name, _booking_url(db, primary_lead))
 
     primary_info = next((p for p in all_prog_info if p.get("is_primary")), all_prog_info[0] if all_prog_info else None)
     primary_label = f"«{primary_info['title']}»" if primary_info and primary_info.get("title") else "το πρόγραμμα που σας ενδιαφέρει"
@@ -378,7 +397,7 @@ def _send_combined_ermis_message(
             "⏱️ σε δευτερόλεπτα (~2 λεπτά)\n"
             "━━━━━━━━━━━━━━━\n"
             f"👉 Ξεκινήστε εδώ: {chat_url}\n\n"
-            f"{consultant_line}"
+            f"{consultant_line}{_booking_line(db, primary_lead)}"
             "i-Mentor Consulting"
         )
         email_subject = _ermis_email_subject(primary_label)
@@ -403,7 +422,7 @@ def _send_combined_ermis_message(
             "🤖 Μιλήστε με τον «ΕΡΜΗ» για ΔΩΡΕΑΝ έλεγχο (~2 λεπτά) ανά πρόγραμμα:\n\n"
             f"{prog_lines_viber}"
             "━━━━━━━━━━━━━━━\n"
-            f"{consultant_line}"
+            f"{consultant_line}{_booking_line(db, primary_lead)}"
             "i-Mentor Consulting"
         )
         email_subject = f"i-Mentor Consulting — {len(all_prog_info)} Προγράμματα που σας Αφορούν"
@@ -482,7 +501,7 @@ def _send_ermis_link(db, l: CMLead, channel: str, actor_name: str) -> None:
         "⏱️ σε δευτερόλεπτα (~2 λεπτά)\n"
         "━━━━━━━━━━━━━━━\n"
         f"👉 Ξεκινήστε εδώ: {chat_url}\n\n"
-        f"{consultant_line}"
+        f"{consultant_line}{_booking_line(db, l)}"
         "i-Mentor Consulting"
     )
     email_subject = _ermis_email_subject(prog_label)
@@ -818,7 +837,7 @@ def bulk_resend_ermis(
             "⏱️ σε δευτερόλεπτα (~2 λεπτά)\n"
             "━━━━━━━━━━━━━━━\n"
             f"👉 Ξεκινήστε εδώ: {chat_url}\n\n"
-            f"{consultant_line}"
+            f"{consultant_line}{_booking_line(db, l)}"
             "i-Mentor Consulting"
         )
         email_subject = _ermis_email_subject(prog_label)
@@ -951,7 +970,7 @@ def resend_ermis_link(
         "⏱️ σε δευτερόλεπτα (~2 λεπτά)\n"
         "━━━━━━━━━━━━━━━\n"
         f"👉 Ξεκινήστε εδώ: {chat_url}\n\n"
-        f"{consultant_line}"
+        f"{consultant_line}{_booking_line(db, l)}"
         "i-Mentor Consulting"
     )
     email_subject = _ermis_email_subject(prog_label)

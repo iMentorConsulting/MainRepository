@@ -36,6 +36,7 @@ from routes.cm_leads_sync import router as cm_leads_sync_router
 from routes.cm_leads_ermis import router as cm_leads_ermis_router
 from routes.cm_dypa_hiring import router as cm_dypa_hiring_router
 from routes.cm_webhook import router_public as cm_webhook_public_router, router_admin as cm_webhook_admin_router
+from followup import router_admin as followup_admin_router, router_public as followup_public_router
 from routes.cm_meta_leads import router_public as cm_meta_public_router, router_admin as cm_meta_admin_router, router_log as cm_meta_log_router, router_capi as cm_meta_capi_router
 from routes.cm_message_templates import router as cm_message_templates_router
 from routes.cm_doc_library import router as cm_doc_library_router
@@ -1094,6 +1095,17 @@ def _run_lead_scoring():
         print(f"[scheduler] lead scoring ERROR: {e}")
 
 
+def _run_followups():
+    try:
+        from database import SessionLocal as _SL
+        from followup import run_followup_batch
+        res = run_followup_batch(_SL)
+        if res.get("sent"):
+            print(f"[scheduler] follow-ups sent: {res['sent']}")
+    except Exception as e:
+        print(f"[scheduler] follow-up ERROR: {e}")
+
+
 def _run_pending_assignment_retry():
     """Safety net: any Logistis assignment still pending a couple of minutes after it
     arrived is run through the assignment rules again (the webhook-time attempt can fail)."""
@@ -1113,6 +1125,8 @@ import datetime as _dtmod
 _scheduler.add_job(_run_lead_scoring, "interval", minutes=15, id="lead_scoring",
                    max_instances=1, coalesce=True,
                    next_run_time=_dtmod.datetime.now(_athens_tz) + _dtmod.timedelta(seconds=45))
+_scheduler.add_job(_run_followups, "interval", minutes=10, id="lead_followups",
+                   max_instances=1, coalesce=True)
 _scheduler.add_job(_run_pending_assignment_retry, "interval", minutes=2, id="pending_assign_retry",
                    max_instances=1, coalesce=True)
 _scheduler.start()
@@ -1160,6 +1174,8 @@ app.include_router(cm_leads_ermis_router)
 app.include_router(cm_dypa_hiring_router)
 app.include_router(cm_webhook_public_router)
 app.include_router(cm_webhook_admin_router)
+app.include_router(followup_admin_router)
+app.include_router(followup_public_router)
 app.include_router(cm_meta_public_router)
 app.include_router(cm_meta_admin_router)
 app.include_router(cm_meta_log_router)
