@@ -292,6 +292,9 @@ def evaluate(lead, has_business_profile: bool = False, klados: Optional[str] = N
 
     # investment size + sector — ΕΣΠΑ / LEADER only
     if (lead.program or "").upper() in _BIG_PROGRAMS:
+        # asked for a consultant callback: a small bonus only (size/sector matter more here)
+        if conv["wants_call"]:
+            add(6, "ζήτησε να τον καλέσει ο σύμβουλος")
         amount = extract_investment_amount(msgs)
         cap = min(cap, _amount_cap(amount))
         if amount is not None:
