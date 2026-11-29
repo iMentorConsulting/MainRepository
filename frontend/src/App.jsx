@@ -29,6 +29,7 @@ import LeadDetail from './pages/LeadDetail'
 import LeadSheetConfigPage from './pages/LeadSheetConfigPage'
 import LeadsStats from './pages/LeadsStats'
 import WebhookConfigPage from './pages/WebhookConfigPage'
+import FollowupPage from './pages/FollowupPage'
 import Onboard from './pages/Onboard'
 import MetaAdsPage from './pages/MetaAdsPage'
 import MessageTemplatesPage from './pages/MessageTemplatesPage'
@@ -71,6 +72,7 @@ export default function App() {
             <Route path="leads-stats" element={<ErrorBoundary><LeadsStats /></ErrorBoundary>} />
             <Route path="leads-config" element={<ErrorBoundary><LeadSheetConfigPage /></ErrorBoundary>} />
             <Route path="webhook-config" element={<ErrorBoundary><WebhookConfigPage /></ErrorBoundary>} />
+            <Route path="followup" element={<ErrorBoundary><FollowupPage /></ErrorBoundary>} />
             <Route path="meta-ads" element={<ErrorBoundary><MetaAdsPage /></ErrorBoundary>} />
             <Route path="message-templates" element={<ErrorBoundary><MessageTemplatesPage /></ErrorBoundary>} />
             <Route path="doc-library" element={<ErrorBoundary><DocLibraryPage /></ErrorBoundary>} />

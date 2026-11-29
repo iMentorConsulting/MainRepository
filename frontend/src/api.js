@@ -367,3 +367,9 @@ export const syncLogistisStatuses = () =>
   api.post('/api/cm/leads/sync-logistis-statuses').then(r => r.data)
 
 export default api
+
+// Follow-up sequence + booking links
+export const getFollowupSettings = () => api.get('/api/cm/followup/settings').then(r => r.data)
+export const saveFollowupSettings = (data) => api.put('/api/cm/followup/settings', data).then(r => r.data)
+export const getFollowupPreview = () => api.get('/api/cm/followup/preview').then(r => r.data)
+export const sendFollowupTestEmail = (step) => api.post('/api/cm/followup/test-email', { step }).then(r => r.data)
