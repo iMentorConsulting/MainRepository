@@ -188,6 +188,7 @@ def analyze_conversation(transcript: Optional[str]) -> dict:
 
 
 _MIKRO_LABELS = ("ΑΣΦ & ΦΟΡ ΕΝΗΜ", "ΤΕΙΡΕΣΙΑΣ & ΤΡΑΠΕΖΕΣ", "ΚΕΡΔΟΦΟΡΙΑ", "ΕΝΕΡΓΗ ΕΠΙΧΕΙΡΗΣΗ")
+_MIKRO_KNOCKOUT = ("ΑΣΦ & ΦΟΡ ΕΝΗΜ", "ΤΕΙΡΕΣΙΑΣ & ΤΡΑΠΕΖΕΣ")   # ασφαλιστική/φορολογική ενημερότητα, Τειρεσίας
 
 
 def mikro_answers(program_fields) -> dict:
@@ -262,11 +263,16 @@ def evaluate(lead, has_business_profile: bool = False, klados: Optional[str] = N
     if n_msgs >= 4:
         add(6, "μακρά συνομιλία")
 
+    cap = 100
+
     # ── Ταμείο Μικροπιστώσεων: the 4 eligibility answers + how far the chat went ──
     if is_mikro:
         ans = mikro_answers(lead.program_fields)
         for lab, val in ans.items():
-            if val == "no":
+            if val == "no" and lab in _MIKRO_KNOCKOUT:
+                add(-60, f"ΟΧΙ στο {lab} (αποκλειστικό)")
+                cap = min(cap, 10)
+            elif val == "no":
                 add(-15, f"αρνητική απάντηση: {lab}")
             elif val == "unknown":
                 add(-3, f"δεν γνωρίζει: {lab}")
@@ -285,10 +291,9 @@ def evaluate(lead, has_business_profile: bool = False, klados: Optional[str] = N
             add(8, "έφτασε στο κόστος")
 
     # investment size + sector — ΕΣΠΑ / LEADER only
-    cap = 100
     if (lead.program or "").upper() in _BIG_PROGRAMS:
         amount = extract_investment_amount(msgs)
-        cap = _amount_cap(amount)
+        cap = min(cap, _amount_cap(amount))
         if amount is not None:
             pts = _amount_points(amount)
             add(pts, f"επένδυση ~{amount:,}€".replace(",", "."))
@@ -329,7 +334,7 @@ def evaluate(lead, has_business_profile: bool = False, klados: Optional[str] = N
     reasons = [f"{'+' if p > 0 else ''}{p} {w}" for p, w in parts]
     if total > cap:
         total = cap
-        reasons.append(f"όριο {cap} λόγω μεγέθους επένδυσης")
+        reasons.append(f"ανώτατο όριο σκορ {cap}")
     return total, reasons
 
 
