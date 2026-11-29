@@ -410,6 +410,10 @@ def lead_to_dict(l: CMLead, include_comments: bool = False, last_comment: dict =
         "ermis_token": l.ermis_token,
         "ermis_chat_url": l.ermis_chat_url,
         "ermis_status": l.ermis_status,
+        "score": l.score,
+        "score_label": ("hot" if (l.score or 0) >= 60 else "warm" if (l.score or 0) >= 30 else "cold") if l.score is not None else None,
+        "do_not_contact": bool(l.do_not_contact),
+        "followup_step": l.followup_step or 0,
         "ermis_error": l.ermis_error,
         "ermis_transcript": transcript,
         "ermis_started_at": l.ermis_started_at.isoformat() if l.ermis_started_at else None,
@@ -492,6 +496,7 @@ def list_leads(
     program_title: Optional[str] = None,
     ermis_filter: Optional[str] = None,  # not_sent | pending | completed
     reminder: Optional[str] = None,   # overdue | today | week | none
+    min_score: Optional[int] = None,
     date_from: Optional[date] = None,
     date_to: Optional[date] = None,
     q: Optional[str] = None,
@@ -565,6 +570,8 @@ def list_leads(
             query = query.filter(CMLead.next_call_date >= today, CMLead.next_call_date <= today + timedelta(days=7))
         elif reminder == "none":
             query = query.filter(CMLead.next_call_date == None)  # noqa: E711
+    if min_score is not None:
+        query = query.filter(CMLead.score >= min_score)
     if date_from:
         query = query.filter(CMLead.created_at >= datetime.combine(date_from, datetime.min.time()))
     if date_to:
@@ -590,10 +597,11 @@ def list_leads(
         "next_call_date": CMLead.next_call_date,
         "total_amount": CMLead.total_amount,
         "created_at": CMLead.created_at,
+        "score": CMLead.score,
         "consultant": CMLead.assigned_name,
         "assigned_agent_id": CMLead.assigned_agent_id,
     }.get(sort, CMLead.created_at)
-    sort_col = sort_col.desc() if (direction or "desc").lower() == "desc" else sort_col.asc()
+    sort_col = (sort_col.desc() if (direction or "desc").lower() == "desc" else sort_col.asc()).nullslast()
 
     page = max(1, page)
     rows = query.order_by(sort_col).offset((page - 1) * PAGE_SIZE).limit(PAGE_SIZE).all()

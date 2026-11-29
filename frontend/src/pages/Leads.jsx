@@ -1255,7 +1255,7 @@ export default function Leads() {
   const [data, setData] = useState({ items: [], total: 0, page: 1, page_size: 50 })
   const [options, setOptions] = useState({ statuses: LEAD_STATUSES, agents: [], programs: [], program_titles: [], consultants: [], status_counts: {}, total: 0 })
   const [loading, setLoading] = useState(true)
-  const [filters, setFilters] = useState({ status: '', consultant: [], program: [], program_title: [], q: '', reminder: '', ermis_filter: '', date_from: '', date_to: '' })
+  const [filters, setFilters] = useState({ status: '', consultant: [], program: [], program_title: [], q: '', reminder: '', min_score: '', ermis_filter: '', date_from: '', date_to: '' })
   const [sort, setSort] = useState({ sort: 'created_at', direction: 'desc' })
   const [page, setPage] = useState(1)
   const [showNew, setShowNew] = useState(false)
@@ -1477,7 +1477,7 @@ export default function Leads() {
 
   const totalPages = Math.max(1, Math.ceil(data.total / (data.page_size || 50)))
   const counts = options.status_counts || {}
-  const COLS = 13
+  const COLS = 14
 
   return (
     <div className="p-4 md:p-6">
@@ -1512,6 +1512,18 @@ export default function Leads() {
             <span className={`w-2 h-2 rounded-full ${r.dot}`} />{r.label}
           </button>
         ))}
+      </div>
+      {/* Priority (score) chips */}
+      <div className="flex flex-wrap items-center gap-2 mb-2">
+        <span className="text-xs text-gray-400">Προτεραιότητα:</span>
+        <button onClick={() => { const on = filters.min_score === 60; setFilter({ min_score: on ? '' : 60 }); if (!on) setSort({ sort: 'score', direction: 'desc' }) }}
+          className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs border ${filters.min_score === 60 ? 'bg-red-50 border-red-400 text-red-700' : 'bg-white border-gray-300 text-gray-600'}`}>
+          🔥 Ζεστά (σκορ ≥ 60)
+        </button>
+        <button onClick={() => setSort({ sort: 'score', direction: 'desc' })}
+          className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs border ${sort.sort === 'score' && sort.direction === 'desc' ? 'bg-indigo-50 border-indigo-400 text-indigo-700' : 'bg-white border-gray-300 text-gray-600'}`}>
+          Ταξινόμηση κατά σκορ
+        </button>
       </div>
       {/* ΕΡΜΗΣ filter chips — admin only */}
       {isAdmin && <div className="flex flex-wrap items-center gap-2 mb-3">
@@ -1576,6 +1588,7 @@ export default function Leads() {
               <SortTh col="status">STATUS</SortTh>
               <SortTh col="consultant">ΣΥΜΒΟΥΛΟΣ</SortTh>
               <th className="px-2 py-2 text-left font-semibold text-gray-600">ΤΙΤΛΟΣ ΠΡΟΓΡΑΜΜΑΤΟΣ</th>
+              <SortTh col="score">ΣΚΟΡ</SortTh>
               <SortTh col="name">ΕΠΩΝΥΜΙΑ</SortTh>
               <th className="px-2 py-2 text-left font-semibold text-gray-600">ΤΗΛ / EMAIL</th>
               <SortTh col="next_call_date">REMINDER</SortTh>
@@ -1640,6 +1653,11 @@ export default function Leads() {
                             ? <span className="font-semibold text-gray-500">{lead.program}</span>
                             : <span className="text-gray-300">—</span>
                       })()}
+                    </td>
+                    <td className="px-2 py-1.5 whitespace-nowrap">
+                      {lead.score != null
+                        ? <span title={`Σκορ προτεραιότητας ${lead.score}/100`} className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold ${lead.score >= 60 ? 'bg-red-100 text-red-700' : lead.score >= 30 ? 'bg-amber-100 text-amber-700' : 'bg-sky-100 text-sky-700'}`}>{lead.score >= 60 ? '🔥' : lead.score >= 30 ? '🙂' : '❄️'} {lead.score}</span>
+                        : <span className="text-gray-300">—</span>}
                     </td>
                     <td className="px-2 py-1.5 min-w-[150px]">
                       <div className="text-blue-600 hover:underline cursor-pointer font-medium" onClick={() => setExpandedId(isOpen ? null : lead.id)}>{lead.name || '—'}</div>

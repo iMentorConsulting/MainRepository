@@ -74,6 +74,21 @@ except Exception as _e:
 from sqlalchemy import text as _text
 from pipelines import OLD_STATUS_MAP as _OSM
 from database import SessionLocal
+
+# Columns the ORM model already selects — must exist before ANY startup query touches cm_leads.
+try:
+    with engine.connect() as _early:
+        for _ddl in (
+            "ALTER TABLE cm_leads ADD COLUMN IF NOT EXISTS score INTEGER",
+            "ALTER TABLE cm_leads ADD COLUMN IF NOT EXISTS followup_step INTEGER DEFAULT 0",
+            "ALTER TABLE cm_leads ADD COLUMN IF NOT EXISTS followup_last_at TIMESTAMP",
+            "ALTER TABLE cm_leads ADD COLUMN IF NOT EXISTS do_not_contact BOOLEAN DEFAULT FALSE",
+            "CREATE INDEX IF NOT EXISTS ix_cm_leads_score ON cm_leads(score)",
+        ):
+            _early.execute(_text(_ddl))
+        _early.commit()
+except Exception as _e:
+    print(f"[migration] early cm_leads columns skipped: {_e}")
 try:
     with engine.connect() as _conn:
         _conn.execute(_text("ALTER TABLE cm_cases ADD COLUMN IF NOT EXISTS program_category VARCHAR(50)"))
@@ -1068,6 +1083,17 @@ _scheduler.add_job(_run_lead_reminder_digest, "cron", hour=8, minute=30, id="lea
 _scheduler.add_job(_run_daily_lead_notify, "cron", hour=9, minute=0, id="daily_lead_notify_09")
 _backup_hour = int(os.getenv("BACKUP_SCHEDULE_HOUR", "2"))
 _scheduler.add_job(_scheduled_backup, "cron", hour=_backup_hour, minute=0, id="drive_backup")
+def _run_lead_scoring():
+    try:
+        from database import SessionLocal as _SL
+        from lead_score import recompute_all_scores
+        n = recompute_all_scores(_SL)
+        if n:
+            print(f"[scheduler] lead scores updated: {n}")
+    except Exception as e:
+        print(f"[scheduler] lead scoring ERROR: {e}")
+
+
 def _run_pending_assignment_retry():
     """Safety net: any Logistis assignment still pending a couple of minutes after it
     arrived is run through the assignment rules again (the webhook-time attempt can fail)."""
@@ -1083,6 +1109,10 @@ def _run_pending_assignment_retry():
     except Exception as e:
         print(f"[scheduler] pending-assignment retry ERROR: {e}")
 
+import datetime as _dtmod
+_scheduler.add_job(_run_lead_scoring, "interval", minutes=15, id="lead_scoring",
+                   max_instances=1, coalesce=True,
+                   next_run_time=_dtmod.datetime.now(_athens_tz) + _dtmod.timedelta(seconds=45))
 _scheduler.add_job(_run_pending_assignment_retry, "interval", minutes=2, id="pending_assign_retry",
                    max_instances=1, coalesce=True)
 _scheduler.start()
@@ -1377,6 +1407,11 @@ try:
         _conn.execute(_text("ALTER TABLE cm_leads ADD COLUMN IF NOT EXISTS portal_case_number INTEGER"))
         _conn.execute(_text("ALTER TABLE cm_leads ADD COLUMN IF NOT EXISTS portal_case_link VARCHAR(500)"))
         _conn.execute(_text("ALTER TABLE cm_leads ADD COLUMN IF NOT EXISTS program_title VARCHAR(300)"))
+        _conn.execute(_text("ALTER TABLE cm_leads ADD COLUMN IF NOT EXISTS score INTEGER"))
+        _conn.execute(_text("ALTER TABLE cm_leads ADD COLUMN IF NOT EXISTS followup_step INTEGER DEFAULT 0"))
+        _conn.execute(_text("ALTER TABLE cm_leads ADD COLUMN IF NOT EXISTS followup_last_at TIMESTAMP"))
+        _conn.execute(_text("ALTER TABLE cm_leads ADD COLUMN IF NOT EXISTS do_not_contact BOOLEAN DEFAULT FALSE"))
+        _conn.execute(_text("CREATE INDEX IF NOT EXISTS ix_cm_leads_score ON cm_leads(score)"))
         _conn.execute(_text("ALTER TABLE cm_portal_assignments ADD COLUMN IF NOT EXISTS cm_lead_id INTEGER"))
         _conn.execute(_text("ALTER TABLE cm_portal_assignments ADD COLUMN IF NOT EXISTS ermis_completed BOOLEAN DEFAULT FALSE"))
         _conn.execute(_text("ALTER TABLE cm_portal_assignments ADD COLUMN IF NOT EXISTS program_exact_title VARCHAR(300)"))

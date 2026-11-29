@@ -687,6 +687,12 @@ class CMLead(Base):
     # Auto-assignment
     auto_assigned_at = Column(DateTime, nullable=True)
 
+    # Lead scoring (0-100, refreshed by a background job) and automated follow-up sequence
+    score = Column(Integer, nullable=True, index=True)
+    followup_step = Column(Integer, default=0)            # follow-ups already sent (0-3)
+    followup_last_at = Column(DateTime, nullable=True)
+    do_not_contact = Column(Boolean, default=False)       # client opted out of automated messages
+
     # Accountant office that referred this lead via LOGISTIS (null = direct client)
     accountant_office = Column(String(200), nullable=True)
 
