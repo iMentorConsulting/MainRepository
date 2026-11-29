@@ -49,11 +49,16 @@ def _lead_brief(l: Lead) -> dict:
             "date": l.date or ""}
 
 
+def _webhook_secret() -> str:
+    # tolerate spaces / wrapping quotes that sometimes get pasted into Railway variables
+    return os.getenv("CHATWOOT_WEBHOOK_SECRET", "").strip().strip("\"'").strip()
+
+
 # ── Chatwoot webhook (public; protected by the secret in the path) ───────────────────
 
 @router.post("/webhook/chatwoot/{secret}")
 async def chatwoot_webhook(secret: str, request: Request, db: Session = Depends(get_db)):
-    expected = os.getenv("CHATWOOT_WEBHOOK_SECRET", "").strip()
+    expected = _webhook_secret()
     if not expected:
         svc.logger.warning("[Inbox] webhook called but CHATWOOT_WEBHOOK_SECRET is not set on this service")
         raise HTTPException(status_code=404, detail="Not found")
@@ -298,7 +303,8 @@ def client_leads(lead_id: int, user: str = Depends(get_current_user), db: Sessio
 def status(user: str = Depends(get_current_user), db: Session = Depends(get_db)):
     return {
         "chatwoot_configured": bool(svc.cw_config()),
-        "webhook_secret_set": bool(os.getenv("CHATWOOT_WEBHOOK_SECRET", "").strip()),
+        "webhook_secret_set": bool(_webhook_secret()),
+        "webhook_secret_length": len(_webhook_secret()),
         "gmail_configured": bool(os.getenv("GOOGLE_SERVICE_ACCOUNT_JSON", "").strip()),
         "mailboxes": svc.mailboxes(),
         "backfill": svc.backfill_status(db),

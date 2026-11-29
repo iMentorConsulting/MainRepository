@@ -79,7 +79,7 @@ export default function Inbox({ currentEmployee }) {
         {summary.unread_total > 0 && <span className="text-xs font-bold bg-red-600 text-white rounded-full px-2 py-0.5">{summary.unread_total} μη αναγνωσμένα</span>}
         {running && <span className="text-xs text-blue-600 animate-pulse">Εισαγωγή ιστορικού τελευταίων 3 μηνών…</span>}
         {backfill && !backfill.chatwoot_configured && <span className="text-xs text-amber-600">Chatwoot δεν είναι ρυθμισμένο</span>}
-        {backfill && isAdmin && !backfill.webhook_secret_set && <span className="text-xs text-amber-600">Λείπει CHATWOOT_WEBHOOK_SECRET (δεν θα έρχονται νέα Viber)</span>}
+        {backfill && isAdmin && (backfill.webhook_secret_set ? <span className="text-xs text-gray-400">webhook secret: {backfill.webhook_secret_length} χαρ.</span> : <span className="text-xs text-amber-600">Λείπει CHATWOOT_WEBHOOK_SECRET (δεν θα έρχονται νέα Viber)</span>)}
       </div>
 
       <div className="flex-1 min-h-0 grid grid-cols-[340px_1fr] gap-4">
