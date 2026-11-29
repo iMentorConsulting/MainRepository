@@ -389,3 +389,5 @@ export const pollInboxNow = () => api.post('/api/cm/inbox/poll-now').then(r => r
 export const createLeadFromUnmatched = (data) => api.post('/api/cm/inbox/unmatched/create-lead', data).then(r => r.data)
 export const getInboxWebhookUrl = () => api.get('/api/cm/inbox/webhook-url').then(r => r.data)
 export const markInboxUnread = (leadId) => api.post(`/api/cm/inbox/lead/${leadId}/unread`).then(r => r.data)
+export const startInboxBacklog = (dry_run) => api.post('/api/cm/inbox/backlog/start', { dry_run }).then(r => r.data)
+export const getInboxBacklogStatus = () => api.get('/api/cm/inbox/backlog/status').then(r => r.data)

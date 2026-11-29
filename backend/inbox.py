@@ -165,6 +165,7 @@ def ingest(db: Session, rec: dict) -> Optional[CMInboxMessage]:
         subject=rec.get("subject"), text=rec.get("text"), attachments=rec.get("attachments"),
         mailbox=rec.get("mailbox"), rfc_message_id=rec.get("rfc_message_id"), ts=rec["ts"],
         is_read=bool(rec.get("is_read", rec["direction"] == "out")), sent_by=rec.get("sent_by"),
+        is_backlog=bool(rec.get("is_backlog", False)),
     )
     db.add(row)
     if rec["direction"] == "out" and rec.get("lead_id"):
@@ -434,11 +435,11 @@ def poll_gmail(session_factory) -> dict:
 
 def _sync_gmail_read_state(db: Session, svc, mailbox: str) -> int:
     """If a consultant read (or answered) an email directly in Gmail, mark it read in CM too."""
-    since = _utcnow() - timedelta(days=7)
+    since = _utcnow() - timedelta(days=30)
     rows = (db.query(CMInboxMessage).filter(
         CMInboxMessage.channel == "email", CMInboxMessage.direction == "in",
         CMInboxMessage.is_read.is_(False), CMInboxMessage.mailbox == mailbox,
-        CMInboxMessage.ts >= since).order_by(CMInboxMessage.ts.desc()).limit(60).all())
+        CMInboxMessage.ts >= since).order_by(CMInboxMessage.ts.desc()).limit(200).all())
     changed = 0
     prefix = f"gm-{mailbox}-"
     for r in rows:
@@ -514,6 +515,213 @@ def hydrate_lead(db: Session, lead: CMLead) -> None:
     db.commit()
 
 
+# ── Chatwoot → CM read state ──────────────────────────────────────────────────
+
+def sync_chatwoot_read_state(session_factory) -> int:
+    """If a consultant opened a conversation in Chatwoot, the client messages up to that moment are read here too."""
+    base, token, acc, _ = _cw()
+    if not token:
+        return 0
+    changed = 0
+    with session_factory() as db:
+        since = _utcnow() - timedelta(days=30)
+        rows = (db.query(CMInboxMessage).filter(
+            CMInboxMessage.channel == "viber", CMInboxMessage.direction == "in",
+            CMInboxMessage.is_read.is_(False), CMInboxMessage.ts >= since,
+            CMInboxMessage.conv_ref.isnot(None)).all())
+        by_conv: dict = {}
+        for r in rows:
+            by_conv.setdefault(r.conv_ref, []).append(r)
+        for cid, msgs in list(by_conv.items())[:150]:
+            try:
+                rr = requests.get(f"{base}/api/v1/accounts/{acc}/conversations/{cid}",
+                                  headers={"api_access_token": token}, timeout=15)
+                if not rr.ok:
+                    continue
+                body = rr.json()
+                seen = (body.get("payload") if isinstance(body.get("payload"), dict) else body).get("agent_last_seen_at")
+                if not seen:
+                    continue
+                seen_dt = _to_naive_utc(seen)
+                for m in msgs:
+                    if m.ts <= seen_dt:
+                        m.is_read = True
+                        m.read_at = _utcnow()
+                        changed += 1
+            except Exception:
+                log.exception("[inbox] chatwoot read-state sync failed for conv %s", cid)
+        if changed:
+            db.commit()
+    return changed
+
+
+# ── Unread backlog import (admin; last 30 days) ──────────────────────────────
+
+import threading
+
+BACKLOG_DAYS = 30
+_backlog = {"state": "idle", "dry_run": None, "result": None, "error": None}
+
+
+def _gmail_backlog(db: Session, emap: dict, dry: bool) -> dict:
+    res = {"found": 0, "matched": 0, "unmatched_ignored": 0, "already_answered": 0, "already_stored": 0}
+    for mailbox in _mailboxes():
+        svc = _gmail_read(mailbox)
+        q = f"in:inbox is:unread newer_than:{BACKLOG_DAYS}d -in:spam -in:trash -in:drafts"
+        ids, page = [], None
+        while len(ids) < 600:
+            resp = svc.users().messages().list(userId="me", q=q, maxResults=100, pageToken=page).execute()
+            ids += [m["id"] for m in resp.get("messages", [])]
+            page = resp.get("nextPageToken")
+            if not page:
+                break
+        res["found"] += len(ids)
+        for mid in ids:
+            ext = f"gm-{mailbox}-{mid}"
+            existing = db.query(CMInboxMessage).filter(CMInboxMessage.channel == "email",
+                                                      CMInboxMessage.external_id == ext).first()
+            if existing:
+                # stored earlier as "read" by the first-run rule, but still unread in Gmail → backlog
+                if existing.is_read and existing.read_by is None and existing.direction == "in":
+                    res["matched"] += 1
+                    if not dry:
+                        existing.is_read = False
+                        existing.read_at = None
+                        existing.is_backlog = True
+                        db.commit()
+                else:
+                    res["already_stored"] += 1
+                continue
+            msg = svc.users().messages().get(userId="me", id=mid, format="full").execute()
+            rec = parse_gmail(msg, mailbox)
+            if rec["direction"] == "out":
+                continue
+            lead_id, contact = None, None
+            for a in rec["counterparts"]:
+                if a in emap:
+                    lead_id, contact = emap[a], a
+                    break
+            if not lead_id:
+                res["unmatched_ignored"] += 1
+                continue
+            th = svc.users().threads().get(userId="me", id=msg["threadId"], format="metadata",
+                                           metadataHeaders=["From"]).execute()
+            my_ts = int(msg.get("internalDate", "0"))
+            if any("SENT" in (m.get("labelIds") or []) and int(m.get("internalDate", "0")) > my_ts
+                   for m in th.get("messages", [])):
+                res["already_answered"] += 1
+                continue
+            res["matched"] += 1
+            if not dry:
+                ingest(db, {**rec, "lead_id": lead_id, "contact": contact, "is_read": False, "is_backlog": True})
+    return res
+
+
+def _chatwoot_backlog(db: Session, dry: bool) -> dict:
+    res = {"conversations_unread": 0, "messages": 0, "matched_leads": 0, "no_lead": 0, "already_answered": 0}
+    base, token, acc, viber_inbox = _cw()
+    if not token:
+        res["error"] = "Λείπει το CHATWOOT_API_TOKEN"
+        return res
+    api = f"{base}/api/v1/accounts/{acc}"
+    h = {"api_access_token": token}
+    cutoff = time.time() - BACKLOG_DAYS * 86400
+    convs = []
+    for page in range(1, 31):
+        r = requests.get(f"{api}/conversations", params={"inbox_id": viber_inbox, "status": "all",
+                                                         "assignee_type": "all", "page": page}, headers=h, timeout=25)
+        if not r.ok:
+            res["error"] = f"Chatwoot HTTP {r.status_code}"
+            break
+        b = r.json()
+        d = b.get("data", b) if isinstance(b, dict) else {}
+        payload = d.get("payload") if isinstance(d, dict) else None
+        if not payload:
+            break
+        convs += payload
+        if all((c.get("last_activity_at") or 0) < cutoff for c in payload):
+            break
+    for c in convs:
+        if (c.get("last_activity_at") or 0) < cutoff:
+            continue
+        seen = c.get("agent_last_seen_at") or 0
+        cid = c.get("id")
+        sender = (c.get("meta") or {}).get("sender") or {}
+        phone = sender.get("phone_number")
+        if not phone:
+            continue
+        mr = requests.get(f"{api}/conversations/{cid}/messages", headers=h, timeout=25)
+        if not mr.ok:
+            continue
+        mb = mr.json()
+        msgs = mb.get("payload", mb) if isinstance(mb, dict) else mb
+        real = sorted([m for m in msgs if m.get("message_type") in (0, 1, 3) and not m.get("private")],
+                      key=lambda m: m.get("created_at") or 0)
+        pending = [m for m in real if m.get("message_type") == 0 and (m.get("created_at") or 0) > seen
+                   and (m.get("created_at") or 0) >= cutoff]
+        if not pending:
+            continue
+        if real and real[-1].get("message_type") != 0:
+            res["already_answered"] += 1       # we answered last
+            continue
+        res["conversations_unread"] += 1
+        res["messages"] += len(pending)
+        lead = match_lead(db, phone=phone)
+        res["matched_leads" if lead else "no_lead"] += 1
+        if dry:
+            continue
+        for m in pending[-20:]:
+            ingest(db, {"channel": "viber", "direction": "in", "external_id": f"cw-{cid}-{m.get('id')}",
+                        "conv_ref": str(cid), "contact": _digits(phone), "contact_name": sender.get("name") or "",
+                        "text": m.get("content") or "",
+                        "attachments": [{"type": a.get("file_type"), "url": a.get("data_url") or a.get("thumb_url")}
+                                        for a in (m.get("attachments") or [])] or None,
+                        "ts": _to_naive_utc(m.get("created_at")), "lead_id": lead.id if lead else None,
+                        "is_read": False, "is_backlog": True})
+    return res
+
+
+def start_backlog(session_factory, dry: bool) -> bool:
+    if _backlog["state"] == "running":
+        return False
+    _backlog.update(state="running", dry_run=dry, result=None, error=None)
+
+    def work():
+        try:
+            with session_factory() as db:
+                emap = _lead_email_map(db)
+                e = _gmail_backlog(db, emap, dry) if _mailboxes() else {"error": "Δεν έχει οριστεί mailbox"}
+                v = _chatwoot_backlog(db, dry)
+            _backlog.update(state="done", result={"emails": e, "viber": v})
+        except Exception as exc:
+            log.exception("[inbox] backlog failed")
+            _backlog.update(state="error", error=str(exc)[:300])
+
+    threading.Thread(target=work, daemon=True).start()
+    return True
+
+
+class BacklogIn(BaseModel):
+    dry_run: bool = True
+
+
+@router.post("/backlog/start")
+def backlog_start(body: BacklogIn, user: CMUser = Depends(get_current_user)):
+    if not _is_admin(user):
+        raise HTTPException(status_code=403, detail="Μόνο για διαχειριστές")
+    from database import SessionLocal
+    if not start_backlog(SessionLocal, body.dry_run):
+        raise HTTPException(status_code=409, detail="Εκτελείται ήδη")
+    return {"started": True}
+
+
+@router.get("/backlog/status")
+def backlog_status(user: CMUser = Depends(get_current_user)):
+    if not _is_admin(user):
+        raise HTTPException(status_code=403, detail="Μόνο για διαχειριστές")
+    return dict(_backlog)
+
+
 # ── API: summary / list / thread / read / send ────────────────────────────────
 
 def _msg_dict(m: CMInboxMessage) -> dict:
@@ -541,7 +749,8 @@ def summary(user: CMUser = Depends(get_current_user), db: Session = Depends(get_
     rows = base.with_entities(CMInboxMessage.lead_id, func.count(CMInboxMessage.id)).group_by(CMInboxMessage.lead_id).all()
     by_lead = {str(l): n for l, n in rows if l}
     nolead = sum(n for l, n in rows if not l) if _is_admin(user) else 0
-    latest = base.order_by(CMInboxMessage.ts.desc()).limit(8).all()
+    latest = (base.filter(CMInboxMessage.is_backlog.isnot(True))
+              .order_by(CMInboxMessage.ts.desc()).limit(8).all())
     names, progs, counts = {}, {}, {}
     ids = {m.lead_id for m in latest if m.lead_id}
     if ids:

@@ -3,7 +3,7 @@ import { useSearchParams, Link } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import {
   getInboxConversations, getInboxThread, markInboxRead, sendInboxMessage, getInboxSummary,
-  setupChatwootWebhook, getInboxWebhookUrl, pollInboxNow, markInboxUnread, createLeadFromUnmatched, getAuth,
+  setupChatwootWebhook, getInboxWebhookUrl, pollInboxNow, markInboxUnread, startInboxBacklog, getInboxBacklogStatus, createLeadFromUnmatched, getAuth,
 } from '../api'
 import { setInboxSummary, useInbox } from '../inboxStore'
 import { defaultReplySubject } from '../utils/mailSubject'
@@ -62,6 +62,7 @@ export default function InboxPage() {
   const [subject, setSubject] = useState('')
   const [sending, setSending] = useState(false)
   const [warn, setWarn] = useState('')
+  const [bl, setBl] = useState(null)   // backlog import dialog: { phase, dry, result, error }
   const inbox = useInbox()
   const endRef = useRef(null)
   const subjectTouched = useRef(false)
@@ -111,6 +112,20 @@ export default function InboxPage() {
     } catch (e) { toast.error(e.response?.data?.detail || 'Αποτυχία αποστολής') } finally { setSending(false) }
   }
 
+  const runBacklog = async (dry) => {
+    setBl({ phase: 'running', dry })
+    try {
+      await startInboxBacklog(dry)
+      for (let i = 0; i < 150; i++) {
+        await new Promise(r => setTimeout(r, 2000))
+        const st = await getInboxBacklogStatus()
+        if (st.state === 'done') { setBl({ phase: 'done', dry, result: st.result }); if (!dry) { loadList(); refreshSummary() } return }
+        if (st.state === 'error') { setBl({ phase: 'error', dry, error: st.error }); return }
+      }
+      setBl({ phase: 'error', dry, error: 'Η διαδικασία αργεί — ξαναδοκιμάστε σε λίγο.' })
+    } catch (e) { setBl({ phase: 'error', dry, error: e.response?.data?.detail || 'Σφάλμα' }) }
+  }
+
   const grouped = useMemo(() => thread?.messages || [], [thread])
   const FILTERS = [['all', 'Όλα'], ['unread', 'Μη διαβασμένα'], ['viber', 'Viber'], ['email', 'Email'], ...(isAdmin ? [['nolead', `Χωρίς lead${inbox.unread_nolead ? ` (${inbox.unread_nolead})` : ''}`]] : [])]
 
@@ -129,6 +144,7 @@ export default function InboxPage() {
           {isAdmin && <>
             <button onClick={async () => { try { const r = await setupChatwootWebhook(); toast.success(r.already ? 'Το webhook Chatwoot υπάρχει ήδη' : 'Το webhook Chatwoot συνδέθηκε') } catch (e) { toast.error(e.response?.data?.detail || 'Σφάλμα') } }} className="text-xs border rounded px-2 py-1 hover:bg-gray-50">🔗 Σύνδεση Chatwoot</button>
             <button onClick={async () => { try { const r = await getInboxWebhookUrl(); try { await navigator.clipboard.writeText(r.url) } catch { /* ignore */ } window.prompt('URL για το Chatwoot webhook (αντιγράφηκε — Settings → Integrations → Webhooks → Add new webhook, event: Message created):', r.url) } catch (e) { toast.error(e.response?.data?.detail || 'Σφάλμα') } }} className="text-xs border rounded px-2 py-1 hover:bg-gray-50">📋 URL webhook</button>
+            <button onClick={() => setBl({ phase: 'idle', dry: true })} className="text-xs border rounded px-2 py-1 hover:bg-gray-50">📥 Μη διαβασμένα (30 ημ.)</button>
             <button onClick={async () => { try { const r = await pollInboxNow(); toast.success(`Gmail: ${r.stored ?? 0} νέα · ${r.skipped || 'ok'}`); loadList(); refreshSummary() } catch (e) { toast.error(e.response?.data?.detail || 'Σφάλμα') } }} className="text-xs border rounded px-2 py-1 hover:bg-gray-50">↻ Έλεγχος Gmail τώρα</button>
           </>}
         </div>
@@ -229,6 +245,49 @@ export default function InboxPage() {
           )}
         </div>
       </div>
+      {bl && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl shadow-xl w-full max-w-md p-5">
+            <div className="flex items-center mb-3">
+              <h2 className="font-bold text-gray-900">Εισαγωγή μη διαβασμένων (τελευταίες 30 ημέρες)</h2>
+              <button onClick={() => setBl(null)} className="ml-auto text-gray-400 hover:text-gray-700">✕</button>
+            </div>
+            {bl.phase === 'idle' && (
+              <div className="text-sm text-gray-600 space-y-3">
+                <p>Φέρνει στο CM τα email (Gmail) και τα Viber (Chatwoot) που είναι ακόμα <b>μη διαβασμένα</b> και <b>δεν έχουν απαντηθεί</b>, για πελάτες που έχουν lead. Τα Viber από άγνωστους αριθμούς πάνε στο «Χωρίς lead».</p>
+                <p className="text-xs text-gray-400">Δεν εμφανίζονται ειδοποιήσεις (ήχος/παράθυρα) για το backlog. Πρώτα γίνεται προεπισκόπηση χωρίς καμία αλλαγή.</p>
+                <button onClick={() => runBacklog(true)} className="w-full px-4 py-2 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-sm font-semibold">Προεπισκόπηση</button>
+              </div>
+            )}
+            {bl.phase === 'running' && <div className="text-sm text-gray-600 py-6 text-center">⏳ {bl.dry ? 'Έλεγχος…' : 'Εισαγωγή…'} (μπορεί να πάρει λίγα λεπτά)</div>}
+            {bl.phase === 'error' && <div className="text-sm text-red-600">{bl.error}<button onClick={() => setBl({ phase: 'idle', dry: true })} className="block mt-3 text-xs underline text-gray-600">Πίσω</button></div>}
+            {bl.phase === 'done' && bl.result && (() => {
+              const e = bl.result.emails || {}; const v = bl.result.viber || {}
+              return (
+                <div className="text-sm text-gray-700 space-y-3">
+                  <div className="font-semibold">{bl.dry ? 'Προεπισκόπηση — δεν έγινε καμία αλλαγή' : '✅ Η εισαγωγή ολοκληρώθηκε'}</div>
+                  <div className="rounded-lg bg-amber-50 p-3">
+                    <div className="font-semibold">✉️ Email</div>
+                    <div>Μη διαβασμένα στο Gmail: {e.found ?? 0}</div>
+                    <div><b>{bl.dry ? 'Θα εισαχθούν' : 'Εισήχθησαν'}: {e.matched ?? 0}</b> (πελάτες με lead)</div>
+                    <div className="text-xs text-gray-500">Ήδη απαντημένα: {e.already_answered ?? 0} · Χωρίς lead (αγνοούνται): {e.unmatched_ignored ?? 0}</div>
+                    {e.error && <div className="text-xs text-red-600">{e.error}</div>}
+                  </div>
+                  <div className="rounded-lg bg-violet-50 p-3">
+                    <div className="font-semibold">💜 Viber</div>
+                    <div><b>{bl.dry ? 'Θα εισαχθούν' : 'Εισήχθησαν'}: {v.conversations_unread ?? 0} συνομιλίες</b> ({v.messages ?? 0} μηνύματα)</div>
+                    <div className="text-xs text-gray-500">Με lead: {v.matched_leads ?? 0} · Χωρίς lead: {v.no_lead ?? 0} · Ήδη απαντημένες: {v.already_answered ?? 0}</div>
+                    {v.error && <div className="text-xs text-red-600">{v.error}</div>}
+                  </div>
+                  {bl.dry
+                    ? <button onClick={() => runBacklog(false)} className="w-full px-4 py-2 rounded-lg bg-green-600 hover:bg-green-700 text-white text-sm font-semibold">Εισαγωγή τώρα</button>
+                    : <button onClick={() => setBl(null)} className="w-full px-4 py-2 rounded-lg bg-gray-100 text-sm">Κλείσιμο</button>}
+                </div>
+              )
+            })()}
+          </div>
+        </div>
+      )}
     </div>
   )
 }

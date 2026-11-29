@@ -1021,6 +1021,7 @@ class CMInboxMessage(Base):
     read_at = Column(DateTime, nullable=True)
     read_by = Column(Integer, nullable=True)
     sent_by = Column(String(120))
+    is_backlog = Column(Boolean, default=False)           # imported unread backlog (no pop-up notifications)
     created_at = Column(DateTime, default=datetime.utcnow)
 
     __table_args__ = (UniqueConstraint("channel", "external_id", name="uq_inbox_channel_external"),)

@@ -85,6 +85,7 @@ try:
             "ALTER TABLE cm_leads ADD COLUMN IF NOT EXISTS score INTEGER",
             "ALTER TABLE cm_leads ADD COLUMN IF NOT EXISTS score_info TEXT",
             "ALTER TABLE cm_leads ADD COLUMN IF NOT EXISTS last_inbound_at TIMESTAMP",
+            "ALTER TABLE cm_inbox_messages ADD COLUMN IF NOT EXISTS is_backlog BOOLEAN DEFAULT FALSE",
             "ALTER TABLE cm_leads ADD COLUMN IF NOT EXISTS followup_step INTEGER DEFAULT 0",
             "ALTER TABLE cm_leads ADD COLUMN IF NOT EXISTS followup_last_at TIMESTAMP",
             "ALTER TABLE cm_leads ADD COLUMN IF NOT EXISTS do_not_contact BOOLEAN DEFAULT FALSE",
@@ -1102,10 +1103,11 @@ def _run_lead_scoring():
 def _run_inbox_poll():
     try:
         from database import SessionLocal as _SL
-        from inbox import poll_gmail
+        from inbox import poll_gmail, sync_chatwoot_read_state
         res = poll_gmail(_SL)
         if res.get("stored"):
             print(f"[scheduler] inbox: {res['stored']} new emails stored")
+        sync_chatwoot_read_state(_SL)
     except Exception as e:
         print(f"[scheduler] inbox poll ERROR: {e}")
 
