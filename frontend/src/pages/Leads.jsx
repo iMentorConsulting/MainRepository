@@ -886,7 +886,7 @@ function FinanceModal({ lead, onClose, onSuccess }) {
 }
 
 // ── Inline expanded detail (no separate page) ───────────────────────────────
-function ExpandedRow({ lead, colSpan, onChanged, onConvert, onErmis, onSend, programTitles = [] }) {
+function ExpandedRow({ lead, colSpan, onChanged, onConvert, onErmis, onSend, programTitles = [], autoOpenComms = false }) {
   const [full, setFull] = useState(null)
   const [comments, setComments] = useState([])
   const [dups, setDups] = useState([])
@@ -1122,7 +1122,7 @@ function ExpandedRow({ lead, colSpan, onChanged, onConvert, onErmis, onSend, pro
         )}
 
         {/* Omni-channel: Viber (Chatwoot) + Gmail timeline */}
-        <LeadComms leadId={lead.id} />
+        <LeadComms leadId={lead.id} autoOpen={autoOpenComms} />
 
         {/* ΕΡΜΗΣ transcript — structured (from webhook) or fallback summary from LOGISTIS notes */}
         {(full?.ermis_transcript || (!full?.ermis_status && (full?.source || '').toUpperCase().startsWith('LOGISTIS') && full?.notes)) && (
@@ -1710,7 +1710,7 @@ export default function Leads() {
                       </div>
                     </td>
                   </tr>
-                  {isOpen && <ExpandedRow lead={lead} colSpan={COLS} onChanged={load} onConvert={handleConvert} onErmis={handleErmis} onSend={setSendLead} programTitles={options.program_titles || []} />}
+                  {isOpen && <ExpandedRow lead={lead} colSpan={COLS} onChanged={load} onConvert={handleConvert} onErmis={handleErmis} onSend={setSendLead} programTitles={options.program_titles || []} autoOpenComms={!!openParam && Number(openParam) === lead.id} />}
                 </Fragment>
               )
             })}
