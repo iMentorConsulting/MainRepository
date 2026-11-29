@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useMemo, useCallback } from 'react'
 import toast from 'react-hot-toast'
 import { getInboxThread, markInboxRead, markInboxUnread, sendInboxMessage, getInboxSummary } from '../api'
 import { setInboxSummary, useInbox } from '../inboxStore'
+import { defaultReplySubject } from '../utils/mailSubject'
 
 const fmt = (iso) => {
   try { return new Date(iso).toLocaleString('el-GR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) }
@@ -48,6 +49,7 @@ export default function LeadComms({ leadId, autoOpen = false }) {
   const [subject, setSubject] = useState('')
   const [sending, setSending] = useState(false)
   const [warn, setWarn] = useState('')
+  const subjectTouched = useRef(false)
   const suppressRead = useRef(false)   // after "mark unread" we must not auto-mark it read again
   const boxRef = useRef(null)
   const wrapRef = useRef(null)
@@ -83,6 +85,11 @@ export default function LeadComms({ leadId, autoOpen = false }) {
   }, [thread, tab])
   useEffect(() => { if (boxRef.current) boxRef.current.scrollTop = boxRef.current.scrollHeight }, [items.length, isOpen])
 
+  // email replies keep the thread's subject unless the consultant edits it
+  useEffect(() => {
+    if (channel === 'email' && !subjectTouched.current && thread) setSubject(defaultReplySubject(thread.messages))
+  }, [channel, thread])
+
   const nV = (thread?.messages || []).filter(m => m.channel === 'viber').length
   const nE = (thread?.messages || []).filter(m => m.channel === 'email').length
   const unreadNow = (thread?.messages || []).some(m => m.direction === 'in' && !m.is_read)
@@ -92,7 +99,7 @@ export default function LeadComms({ leadId, autoOpen = false }) {
     setSending(true)
     try {
       await sendInboxMessage(leadId, { channel, text: text.trim(), subject: channel === 'email' && subject.trim() ? subject.trim() : undefined })
-      setText(''); setSubject('')
+      setText(''); subjectTouched.current = false
       suppressRead.current = false
       await load(false); refreshSummary()
     } catch (e) { toast.error(e.response?.data?.detail || 'Αποτυχία αποστολής') } finally { setSending(false) }
@@ -150,7 +157,12 @@ export default function LeadComms({ leadId, autoOpen = false }) {
                 ))}
                 {channel === 'viber' && <span className="ml-auto text-[11px] text-gray-400">{text.length}/1000</span>}
               </div>
-              {channel === 'email' && <input value={subject} onChange={e => setSubject(e.target.value)} placeholder="Θέμα (προαιρετικό — αλλιώς «Re: …»)" className="w-full mb-2 text-sm border rounded-lg px-3 py-1.5" />}
+              {channel === 'email' && (
+                <div className="mb-2">
+                  <input value={subject} onChange={e => { subjectTouched.current = true; setSubject(e.target.value) }} placeholder="Θέμα" className="w-full text-sm border rounded-lg px-3 py-1.5" />
+                  <div className="text-[10px] text-gray-400 mt-0.5">Αφήστε το θέμα όπως είναι ώστε η απάντηση να μείνει στο ίδιο νήμα.</div>
+                </div>
+              )}
               <div className="flex gap-2">
                 <textarea value={text} onChange={e => setText(e.target.value)} rows={3} maxLength={channel === 'viber' ? 1000 : 20000}
                   onKeyDown={e => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') send() }}

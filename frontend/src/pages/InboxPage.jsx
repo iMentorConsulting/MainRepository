@@ -6,6 +6,7 @@ import {
   setupChatwootWebhook, getInboxWebhookUrl, pollInboxNow, markInboxUnread, createLeadFromUnmatched, getAuth,
 } from '../api'
 import { setInboxSummary, useInbox } from '../inboxStore'
+import { defaultReplySubject } from '../utils/mailSubject'
 
 const fmtTime = (iso) => {
   try {
@@ -63,6 +64,7 @@ export default function InboxPage() {
   const [warn, setWarn] = useState('')
   const inbox = useInbox()
   const endRef = useRef(null)
+  const subjectTouched = useRef(false)
 
   const loadList = useCallback(async () => {
     setLoadingList(true)
@@ -94,13 +96,17 @@ export default function InboxPage() {
   // new message in the open conversation
   useEffect(() => { if (selected && inbox.unread_by_lead?.[String(selected)]) openThread(selected, true) }, [inbox.unread_by_lead]) // eslint-disable-line
   useEffect(() => { endRef.current?.scrollIntoView({ block: 'end' }) }, [thread?.messages?.length])
+  useEffect(() => { subjectTouched.current = false }, [selected])
+  useEffect(() => {
+    if (channel === 'email' && !subjectTouched.current && thread) setSubject(defaultReplySubject(thread.messages))
+  }, [channel, thread])
 
   const send = async () => {
     if (!text.trim() || !selected) return
     setSending(true)
     try {
       await sendInboxMessage(selected, { channel, text: text.trim(), subject: channel === 'email' && subject.trim() ? subject.trim() : undefined })
-      setText(''); setSubject('')
+      setText(''); subjectTouched.current = false
       await openThread(selected, true); loadList()
     } catch (e) { toast.error(e.response?.data?.detail || 'Αποτυχία αποστολής') } finally { setSending(false) }
   }
@@ -205,7 +211,12 @@ export default function InboxPage() {
                   ))}
                   {channel === 'viber' && <span className="ml-auto text-[11px] text-gray-400">{text.length}/1000</span>}
                 </div>
-                {channel === 'email' && <input value={subject} onChange={e => setSubject(e.target.value)} placeholder="Θέμα (προαιρετικό — αλλιώς «Re: …»)" className="w-full mb-2 text-sm border rounded-lg px-3 py-1.5" />}
+                {channel === 'email' && (
+                  <div className="mb-2">
+                    <input value={subject} onChange={e => { subjectTouched.current = true; setSubject(e.target.value) }} placeholder="Θέμα" className="w-full text-sm border rounded-lg px-3 py-1.5" />
+                    <div className="text-[10px] text-gray-400 mt-0.5">Αφήστε το θέμα όπως είναι ώστε η απάντηση να μείνει στο ίδιο νήμα.</div>
+                  </div>
+                )}
                 <div className="flex gap-2">
                   <textarea value={text} onChange={e => setText(e.target.value)} rows={3} maxLength={channel === 'viber' ? 1000 : 20000}
                     onKeyDown={e => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') send() }}
