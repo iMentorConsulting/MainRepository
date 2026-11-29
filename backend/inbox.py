@@ -421,8 +421,10 @@ def _gmail_mark_read(db: Session, rows: list) -> list:
     errs = []
     by_box: dict = {}
     for r in rows:
-        if r.channel == "email" and r.mailbox and r.external_id.startswith("gm-"):
-            by_box.setdefault(r.mailbox, []).append(r.external_id.split("-", 2)[2])
+        prefix = f"gm-{r.mailbox}-"
+        if r.channel == "email" and r.mailbox and r.external_id.startswith(prefix):
+            # external_id = gm-<mailbox>-<gmail id>; the mailbox itself may contain "-"
+            by_box.setdefault(r.mailbox, []).append(r.external_id[len(prefix):])
     for mailbox, ids in by_box.items():
         try:
             svc = _gmail(mailbox, _SCOPE_MODIFY)
@@ -615,6 +617,20 @@ def mark_read(lead_id: int, user: CMUser = Depends(get_current_user), db: Sessio
     if emails:
         warnings += _gmail_mark_read(db, emails)
     return {"marked": len(rows), "warnings": warnings}
+
+
+@router.post("/resync-gmail-read")
+def resync_gmail_read(days: int = Query(14, ge=1, le=60), user: CMUser = Depends(get_current_user),
+                      db: Session = Depends(get_db)):
+    """Admin: push the read state of recent incoming emails (already read in CM) to Gmail."""
+    if not _is_admin(user):
+        raise HTTPException(status_code=403, detail="Μόνο για διαχειριστές")
+    since = _utcnow() - timedelta(days=days)
+    rows = (db.query(CMInboxMessage).filter(CMInboxMessage.channel == "email", CMInboxMessage.direction == "in",
+                                            CMInboxMessage.is_read.is_(True), CMInboxMessage.read_by.isnot(None),
+                                            CMInboxMessage.ts >= since).all())
+    errs = _gmail_mark_read(db, rows)
+    return {"emails": len(rows), "warnings": errs}
 
 
 class SendIn(BaseModel):
