@@ -167,6 +167,17 @@ def ingest(db: Session, rec: dict) -> Optional[CMInboxMessage]:
         is_read=bool(rec.get("is_read", rec["direction"] == "out")), sent_by=rec.get("sent_by"),
     )
     db.add(row)
+    if rec["direction"] == "out" and rec.get("lead_id"):
+        # an answer was sent (from CM, Gmail or Chatwoot): what the client wrote before it is handled
+        pend = db.query(CMInboxMessage).filter(
+            CMInboxMessage.lead_id == rec["lead_id"], CMInboxMessage.channel == ch,
+            CMInboxMessage.direction == "in", CMInboxMessage.is_read.is_(False),
+            CMInboxMessage.ts <= rec["ts"])
+        if rec.get("conv_ref") and ch == "email":
+            pend = pend.filter(CMInboxMessage.conv_ref == rec["conv_ref"])
+        for m in pend.all():
+            m.is_read = True
+            m.read_at = _utcnow()
     if rec["direction"] == "in" and rec.get("lead_id"):
         lead = db.query(CMLead).filter(CMLead.id == rec["lead_id"]).first()
         if lead and (lead.last_inbound_at is None or lead.last_inbound_at < rec["ts"]):
@@ -337,8 +348,11 @@ def parse_gmail(msg: dict, mailbox: str) -> dict:
         ts = _to_naive_utc(parsedate_to_datetime(_hdr(hs, "Date")).timestamp())
     except Exception:
         ts = _to_naive_utc(int(msg.get("internalDate", "0")) / 1000)
-    out = frm == mailbox or "SENT" in (msg.get("labelIds") or [])
-    others = [a for a in ([frm] + tos) if a and a != mailbox]
+    own_domains = {m.split("@")[-1] for m in _mailboxes()} | {mailbox.split("@")[-1]}
+    is_own = lambda a: bool(a) and (a == mailbox or a.split("@")[-1] in own_domains)
+    # sent by us: from the mailbox, from any address of our own domain (aliases / colleagues), or labelled SENT
+    out = is_own(frm) or "SENT" in (msg.get("labelIds") or [])
+    others = [a for a in ([frm] + tos) if a and not is_own(a)]
     atts = _attachment_names(pl)
     return {
         "channel": "email", "direction": "out" if out else "in",
@@ -409,12 +423,38 @@ def poll_gmail(session_factory) -> dict:
                         if len(_gmail_skipped) > 8000:
                             for k in list(_gmail_skipped)[:4000]:
                                 _gmail_skipped.pop(k, None)
+                _sync_gmail_read_state(db, svc, mailbox)
             except Exception:
                 log.exception("[inbox] gmail poll failed for %s", mailbox)
         if first:
             db.add(CMAppSetting(key="inbox_gmail_started", value=json.dumps(_utcnow().isoformat())))
             db.commit()
     return {"stored": stored}
+
+
+def _sync_gmail_read_state(db: Session, svc, mailbox: str) -> int:
+    """If a consultant read (or answered) an email directly in Gmail, mark it read in CM too."""
+    since = _utcnow() - timedelta(days=7)
+    rows = (db.query(CMInboxMessage).filter(
+        CMInboxMessage.channel == "email", CMInboxMessage.direction == "in",
+        CMInboxMessage.is_read.is_(False), CMInboxMessage.mailbox == mailbox,
+        CMInboxMessage.ts >= since).order_by(CMInboxMessage.ts.desc()).limit(60).all())
+    changed = 0
+    prefix = f"gm-{mailbox}-"
+    for r in rows:
+        if not r.external_id.startswith(prefix):
+            continue
+        try:
+            m = svc.users().messages().get(userId="me", id=r.external_id[len(prefix):], format="minimal").execute()
+        except Exception:
+            continue
+        if "UNREAD" not in (m.get("labelIds") or []):
+            r.is_read = True
+            r.read_at = _utcnow()
+            changed += 1
+    if changed:
+        db.commit()
+    return changed
 
 
 def _gmail_mark_read(db: Session, rows: list, unread: bool = False) -> list:
