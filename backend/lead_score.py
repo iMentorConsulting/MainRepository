@@ -135,6 +135,82 @@ def _amount_points(amount: int) -> int:
     return -15
 
 
+# ── ΕΡΜΗΣ conversation signals (cost reached / asked for a callback) ──────────
+_CLIENT_ROLES = ("user", "client", "customer", "πελάτης")
+_RE_COST_WORD = re.compile(r"ΚΟΣΤ|ΑΜΟΙΒ|ΧΡΕΩΣ|ΤΙΜΗ")
+_RE_HAS_FIGURE = re.compile(r"€|ΕΥΡΩ|EUR|\d")
+_RE_CALL_OFFER = re.compile(r"(ΚΑΛΕΣ|ΤΗΛΕΦΩΝ|ΕΠΙΚΟΙΝΩΝ|ΚΛΗΣΗ)")
+_AFFIRM = ("ΝΑΙ", "ΘΕΛΩ", "ΕΥΧΑΡΙΣΤΩΣ", "ΒΕΒΑΙΩΣ", "ΦΥΣΙΚΑ", "ΟΠΩΣΔΗΠΟΤΕ", "ΜΑΛΙΣΤΑ", "ΕΝΤΑΞΕΙ",
+           "OK", "ΟΚ", "ΠΑΡΑΚΑΛΩ", "ΣΥΜΦΩΝΩ", "ΑΣ ΜΕ ΚΑΛΕΣΕΙ", "ΝΑ ΜΕ ΚΑΛΕΣ")
+_NEGATE = ("ΟΧΙ", "ΔΕΝ ΘΕΛΩ", "ΜΗΝ ", "ΟΧΙ ΕΥΧΑΡΙΣΤΩ")
+
+
+def analyze_conversation(transcript: Optional[str]) -> dict:
+    """{client:[texts], reached_cost:bool, wants_call:bool} from the stored ΕΡΜΗΣ transcript."""
+    out = {"client": [], "reached_cost": False, "wants_call": False}
+    if not transcript:
+        return out
+    try:
+        data = json.loads(transcript)
+    except (ValueError, TypeError):
+        return out
+    if not isinstance(data, list):
+        return out
+    msgs = []
+    for m in data:
+        if not isinstance(m, dict):
+            continue
+        role = "client" if str(m.get("role", "")).lower() in _CLIENT_ROLES else "ermis"
+        msgs.append((role, str(m.get("text") or m.get("content") or "")))
+    out["client"] = [t for r, t in msgs if r == "client"]
+    for i, (role, text) in enumerate(msgs):
+        u = _strip(text)
+        if role == "ermis":
+            if _RE_COST_WORD.search(u) and _RE_HAS_FIGURE.search(u):
+                out["reached_cost"] = True
+            # callback offer answered affirmatively by the client
+            if _RE_CALL_OFFER.search(u) and "ΣΥΜΒΟΥΛ" in u:
+                for r2, t2 in msgs[i + 1:i + 3]:
+                    if r2 != "client":
+                        continue
+                    a = _strip(t2)
+                    if any(n in a for n in _NEGATE):
+                        break
+                    if any(w in a for w in _AFFIRM):
+                        out["wants_call"] = True
+                    break
+        else:
+            a = u
+            if _RE_CALL_OFFER.search(a) and any(w in a for w in ("ΘΕΛΩ", "ΠΑΡΑΚΑΛΩ", "ΜΕ ΚΑΛΕΣΕΤΕ", "ΝΑ ΜΕ ΚΑΛΕΣ")) \
+                    and not any(n in a for n in ("ΔΕΝ ΘΕΛΩ", "ΜΗΝ ")):
+                out["wants_call"] = True
+    return out
+
+
+_MIKRO_LABELS = ("ΑΣΦ & ΦΟΡ ΕΝΗΜ", "ΤΕΙΡΕΣΙΑΣ & ΤΡΑΠΕΖΕΣ", "ΚΕΡΔΟΦΟΡΙΑ", "ΕΝΕΡΓΗ ΕΠΙΧΕΙΡΗΣΗ")
+
+
+def mikro_answers(program_fields) -> dict:
+    """{label: 'yes'|'no'|'unknown'} for the 4 Μικροπιστώσεις eligibility questions."""
+    out = {}
+    for key, meta in (program_fields or {}).items():
+        if isinstance(meta, dict):
+            label, val = meta.get("label") or key, meta.get("value")
+        else:
+            label, val = key, meta
+        lab = _strip(str(label)).strip()
+        if lab not in _MIKRO_LABELS:
+            continue
+        v = _strip(str(val or "")).replace("_", " ").strip()
+        if v in ("ΝΑΙ", "NAI", "YES"):
+            out[lab] = "yes"
+        elif v in ("ΟΧΙ", "OXI", "NO"):
+            out[lab] = "no"
+        elif v:
+            out[lab] = "unknown"
+    return out
+
+
 def count_client_messages(transcript: Optional[str]) -> int:
     """How many messages the CLIENT wrote to ΕΡΜΗΣ (0 when they never replied)."""
     if not transcript:
@@ -169,8 +245,14 @@ def evaluate(lead, has_business_profile: bool = False, klados: Optional[str] = N
             parts.append((points, why))
 
     est = lead.ermis_status or ""
-    msgs = client_messages(lead.ermis_transcript)
+    conv = analyze_conversation(lead.ermis_transcript)
+    msgs = conv["client"]
     n_msgs = len(msgs) if msgs else count_client_messages(lead.ermis_transcript)
+    prog_up = (lead.program or "").upper()
+    is_mikro = "ΜΙΚΡΟΠΙΣΤ" in prog_up
+    is_dypa_hire = prog_up == "ΔΥΠΑ-ΠΡΟΣΛΗΨΗΣ" or (
+        "ΠΡΟΣΛΗΨ" in _strip(lead.program_title or "") and "LEADER" not in _strip(lead.program_title or "")
+        and prog_up.startswith("ΔΥΠΑ"))
     if est == "eligible":
         add(30, "επιλέξιμος στον ΕΡΜΗ")
     elif est == "in_progress":
@@ -179,6 +261,28 @@ def evaluate(lead, has_business_profile: bool = False, klados: Optional[str] = N
         add(12, "απάντησε στον ΕΡΜΗ")
     if n_msgs >= 4:
         add(6, "μακρά συνομιλία")
+
+    # ── Ταμείο Μικροπιστώσεων: the 4 eligibility answers + how far the chat went ──
+    if is_mikro:
+        ans = mikro_answers(lead.program_fields)
+        for lab, val in ans.items():
+            if val == "no":
+                add(-15, f"αρνητική απάντηση: {lab}")
+            elif val == "unknown":
+                add(-3, f"δεν γνωρίζει: {lab}")
+        if len(ans) == len(_MIKRO_LABELS) and all(v == "yes" for v in ans.values()):
+            add(5, "όλα τα κριτήρια ΝΑΙ")
+        if conv["reached_cost"]:
+            add(12, "έφτασε στο κόστος φακέλου")
+        if conv["wants_call"]:
+            add(20, "ζήτησε να τον καλέσει ο σύμβουλος")
+
+    # ── ΔΥΠΑ Προσλήψεων: replied + eligible + asked for a callback = very positive ──
+    if is_dypa_hire:
+        if conv["wants_call"]:
+            add(30 if (est == "eligible" and n_msgs >= 1) else 15, "ζήτησε να τον καλέσει ο σύμβουλος")
+        if conv["reached_cost"]:
+            add(8, "έφτασε στο κόστος")
 
     # investment size + sector — ΕΣΠΑ / LEADER only
     cap = 100
