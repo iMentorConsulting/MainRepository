@@ -373,3 +373,7 @@ export const getFollowupSettings = () => api.get('/api/cm/followup/settings').th
 export const saveFollowupSettings = (data) => api.put('/api/cm/followup/settings', data).then(r => r.data)
 export const getFollowupPreview = () => api.get('/api/cm/followup/preview').then(r => r.data)
 export const sendFollowupTestEmail = (step) => api.post('/api/cm/followup/test-email', { step }).then(r => r.data)
+
+// Omni-channel timeline (Viber via Chatwoot + Gmail)
+export const getLeadComms = (id, days = 90) => api.get(`/api/cm/comms/lead/${id}`, { params: { days } }).then(r => r.data)
+export const getCommsEmailBody = (mailbox, messageId) => api.get(`/api/cm/comms/email/${encodeURIComponent(mailbox)}/${messageId}`).then(r => r.data)
