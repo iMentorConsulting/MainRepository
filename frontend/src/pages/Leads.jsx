@@ -1656,7 +1656,7 @@ export default function Leads() {
                     </td>
                     <td className="px-2 py-1.5 whitespace-nowrap">
                       {lead.score != null
-                        ? <span title={`Σκορ προτεραιότητας ${lead.score}/100`} className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold ${lead.score >= 60 ? 'bg-red-100 text-red-700' : lead.score >= 30 ? 'bg-amber-100 text-amber-700' : 'bg-sky-100 text-sky-700'}`}>{lead.score >= 60 ? '🔥' : lead.score >= 30 ? '🙂' : '❄️'} {lead.score}</span>
+                        ? <span title={`Σκορ ${lead.score}/100${lead.score_info ? '\n' + lead.score_info.split(' · ').join('\n') : ''}`} className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold ${lead.score >= 60 ? 'bg-red-100 text-red-700' : lead.score >= 30 ? 'bg-amber-100 text-amber-700' : 'bg-sky-100 text-sky-700'}`}>{lead.score >= 60 ? '🔥' : lead.score >= 30 ? '🙂' : '❄️'} {lead.score}</span>
                         : <span className="text-gray-300">—</span>}
                     </td>
                     <td className="px-2 py-1.5 min-w-[150px]">
