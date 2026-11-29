@@ -54,17 +54,24 @@ def _lead_brief(l: Lead) -> dict:
 @router.post("/webhook/chatwoot/{secret}")
 async def chatwoot_webhook(secret: str, request: Request, db: Session = Depends(get_db)):
     expected = os.getenv("CHATWOOT_WEBHOOK_SECRET", "").strip()
-    if not expected or not hmac.compare_digest(secret, expected):
+    if not expected:
+        svc.logger.warning("[Inbox] webhook called but CHATWOOT_WEBHOOK_SECRET is not set on this service")
+        raise HTTPException(status_code=404, detail="Not found")
+    if not hmac.compare_digest(secret, expected):
+        svc.logger.warning("[Inbox] webhook called with a WRONG secret")
         raise HTTPException(status_code=404, detail="Not found")
     try:
         payload = await request.json()
     except Exception:
         return {"ok": True, "ignored": "bad json"}
     if payload.get("event") != "message_created":
+        svc.logger.info(f"[Inbox] webhook event ignored: {payload.get('event')}")
         return {"ok": True, "ignored": payload.get("event")}
     try:
         res = svc.ingest_chatwoot_message(db, payload)
         db.commit()
+        svc.logger.info(f"[Inbox] webhook message id={payload.get('id')} type={payload.get('message_type')} "
+                        f"inbox={(payload.get('inbox') or {}).get('id')} → {res}")
         return {"ok": True, **res}
     except Exception as e:
         db.rollback()
