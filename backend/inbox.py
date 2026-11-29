@@ -417,7 +417,8 @@ def poll_gmail(session_factory) -> dict:
     return {"stored": stored}
 
 
-def _gmail_mark_read(db: Session, rows: list) -> list:
+def _gmail_mark_read(db: Session, rows: list, unread: bool = False) -> list:
+    """Remove (default) or add the UNREAD label on the Gmail copies of these messages."""
     errs = []
     by_box: dict = {}
     for r in rows:
@@ -428,8 +429,8 @@ def _gmail_mark_read(db: Session, rows: list) -> list:
     for mailbox, ids in by_box.items():
         try:
             svc = _gmail(mailbox, _SCOPE_MODIFY)
-            svc.users().messages().batchModify(
-                userId="me", body={"ids": ids, "removeLabelIds": ["UNREAD"]}).execute()
+            body = {"ids": ids, "addLabelIds": ["UNREAD"]} if unread else {"ids": ids, "removeLabelIds": ["UNREAD"]}
+            svc.users().messages().batchModify(userId="me", body=body).execute()
         except Exception as exc:
             msg = str(exc)
             if "unauthorized_client" in msg or "Client is unauthorized" in msg:
@@ -583,15 +584,13 @@ def thread(lead_id: int, user: CMUser = Depends(get_current_user), db: Session =
     hydrate_lead(db, lead)
     msgs = (db.query(CMInboxMessage).filter(CMInboxMessage.lead_id == lead_id)
             .order_by(CMInboxMessage.ts.asc()).all())
-    siblings = client_leads(db, lead)
-    mine = [l for l in siblings if _can_see_lead(user, l)]
+    siblings = client_leads(db, lead)      # every lead of this client, whoever it is assigned to
     return {
         "lead": {"id": lead.id, "name": lead.name, "phone": lead.phone, "email": lead.email,
                  "program": lead.program_title or lead.program, "status": lead.status,
                  "assigned_name": lead.assigned_name},
         "client_leads": [{"id": l.id, "program": l.program_title or l.program, "status": l.status,
-                          "assigned_name": l.assigned_name, "current": l.id == lead.id} for l in mine],
-        "other_leads_hidden": len(siblings) - len(mine),
+                          "assigned_name": l.assigned_name, "current": l.id == lead.id} for l in siblings],
         "messages": [_msg_dict(m) for m in msgs],
         "last_inbound_channel": next((m.channel for m in reversed(msgs) if m.direction == "in"), None),
     }
@@ -619,18 +618,38 @@ def mark_read(lead_id: int, user: CMUser = Depends(get_current_user), db: Sessio
     return {"marked": len(rows), "warnings": warnings}
 
 
-@router.post("/resync-gmail-read")
-def resync_gmail_read(days: int = Query(14, ge=1, le=60), user: CMUser = Depends(get_current_user),
-                      db: Session = Depends(get_db)):
-    """Admin: push the read state of recent incoming emails (already read in CM) to Gmail."""
-    if not _is_admin(user):
-        raise HTTPException(status_code=403, detail="Μόνο για διαχειριστές")
-    since = _utcnow() - timedelta(days=days)
-    rows = (db.query(CMInboxMessage).filter(CMInboxMessage.channel == "email", CMInboxMessage.direction == "in",
-                                            CMInboxMessage.is_read.is_(True), CMInboxMessage.read_by.isnot(None),
-                                            CMInboxMessage.ts >= since).all())
-    errs = _gmail_mark_read(db, rows)
-    return {"emails": len(rows), "warnings": errs}
+@router.post("/lead/{lead_id}/unread")
+def mark_unread(lead_id: int, user: CMUser = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Leave the conversation unread (here, in Chatwoot and in Gmail) so it is handled later.
+    Targets everything the client wrote after our last reply (or, if we replied last, their latest message)."""
+    _get_lead_or_403(db, user, lead_id)
+    M = CMInboxMessage
+    last_out = (db.query(func.max(M.ts)).filter(M.lead_id == lead_id, M.direction == "out").scalar())
+    q = db.query(M).filter(M.lead_id == lead_id, M.direction == "in")
+    rows = q.filter(M.ts > last_out).all() if last_out else q.all()
+    if not rows:
+        latest = q.order_by(M.ts.desc()).first()
+        rows = [latest] if latest else []
+    if not rows:
+        return {"marked": 0, "warnings": []}
+    for r in rows:
+        r.is_read = False
+        r.read_at = None
+        r.read_by = None
+    db.commit()
+    warnings = []
+    base, token, acc, _ = _cw()
+    if token:
+        for cid in {r.conv_ref for r in rows if r.channel == "viber" and r.conv_ref}:
+            try:
+                requests.post(f"{base}/api/v1/accounts/{acc}/conversations/{cid}/unread",
+                              headers={"api_access_token": token}, timeout=15)
+            except Exception as exc:
+                log.warning("[inbox] chatwoot unread failed for %s: %s", cid, exc)
+    emails = [r for r in rows if r.channel == "email"]
+    if emails:
+        warnings += _gmail_mark_read(db, emails, unread=True)
+    return {"marked": len(rows), "warnings": warnings}
 
 
 class SendIn(BaseModel):

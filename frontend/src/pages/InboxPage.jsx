@@ -3,7 +3,7 @@ import { useSearchParams, Link } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import {
   getInboxConversations, getInboxThread, markInboxRead, sendInboxMessage, getInboxSummary,
-  setupChatwootWebhook, getInboxWebhookUrl, pollInboxNow, resyncGmailRead, createLeadFromUnmatched, getAuth,
+  setupChatwootWebhook, getInboxWebhookUrl, pollInboxNow, markInboxUnread, createLeadFromUnmatched, getAuth,
 } from '../api'
 import { setInboxSummary, useInbox } from '../inboxStore'
 
@@ -123,7 +123,6 @@ export default function InboxPage() {
           {isAdmin && <>
             <button onClick={async () => { try { const r = await setupChatwootWebhook(); toast.success(r.already ? 'Το webhook Chatwoot υπάρχει ήδη' : 'Το webhook Chatwoot συνδέθηκε') } catch (e) { toast.error(e.response?.data?.detail || 'Σφάλμα') } }} className="text-xs border rounded px-2 py-1 hover:bg-gray-50">🔗 Σύνδεση Chatwoot</button>
             <button onClick={async () => { try { const r = await getInboxWebhookUrl(); try { await navigator.clipboard.writeText(r.url) } catch { /* ignore */ } window.prompt('URL για το Chatwoot webhook (αντιγράφηκε — Settings → Integrations → Webhooks → Add new webhook, event: Message created):', r.url) } catch (e) { toast.error(e.response?.data?.detail || 'Σφάλμα') } }} className="text-xs border rounded px-2 py-1 hover:bg-gray-50">📋 URL webhook</button>
-            <button onClick={async () => { try { const r = await resyncGmailRead(); r.warnings?.length ? toast.error(r.warnings.join(' · ')) : toast.success(`Σημάνθηκαν ως διαβασμένα στο Gmail: ${r.emails}`) } catch (e) { toast.error(e.response?.data?.detail || 'Σφάλμα') } }} className="text-xs border rounded px-2 py-1 hover:bg-gray-50">✓ Συγχρονισμός διαβασμένων → Gmail</button>
             <button onClick={async () => { try { const r = await pollInboxNow(); toast.success(`Gmail: ${r.stored ?? 0} νέα · ${r.skipped || 'ok'}`); loadList(); refreshSummary() } catch (e) { toast.error(e.response?.data?.detail || 'Σφάλμα') } }} className="text-xs border rounded px-2 py-1 hover:bg-gray-50">↻ Έλεγχος Gmail τώρα</button>
           </>}
         </div>
@@ -166,7 +165,20 @@ export default function InboxPage() {
                   <div className="font-semibold text-gray-900 truncate">{thread?.lead?.name || '…'}</div>
                   <div className="text-[11px] text-gray-500 truncate">{thread?.lead?.program} · {thread?.lead?.phone || '—'} · {thread?.lead?.email || '—'}</div>
                 </div>
-                <Link to={`/leads?open=${selected}`} className="ml-auto text-xs text-blue-600 hover:underline shrink-0">Καρτέλα lead →</Link>
+                <button
+                  onClick={async () => {
+                    try {
+                      const r = await markInboxUnread(selected)
+                      if (r.warnings?.length) toast.error(r.warnings.join(' · '))
+                      else toast.success('Σημάνθηκε ως μη διαβασμένο — θα το βρείτε στα «Μη διαβασμένα»')
+                      setParams({}); refreshSummary(); loadList()
+                    } catch (e) { toast.error(e.response?.data?.detail || 'Σφάλμα') }
+                  }}
+                  title="Σήμανση ως μη διαβασμένο (Viber & Gmail) για να το χειριστώ αργότερα"
+                  className="ml-auto text-[11px] text-gray-500 border border-gray-300 rounded-full px-2.5 py-1 hover:bg-gray-50 shrink-0">
+                  ✉️ Μη διαβασμένο
+                </button>
+                <Link to={`/leads?open=${selected}`} className="text-xs text-blue-600 hover:underline shrink-0">Καρτέλα lead →</Link>
               </div>
               {thread?.client_leads?.length > 0 && (
                 <div className="flex flex-wrap items-center gap-1.5 px-4 py-1.5 bg-white border-b text-[11px]">
@@ -177,7 +189,6 @@ export default function InboxPage() {
                       {cl.program || 'Lead'} · {cl.status}
                     </Link>
                   ))}
-                  {thread.other_leads_hidden > 0 && <span className="text-gray-400">+{thread.other_leads_hidden} σε άλλον σύμβουλο</span>}
                 </div>
               )}
               {warn && <div className="mx-4 mt-2 text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded p-2">{warn}</div>}

@@ -388,4 +388,4 @@ export const setupChatwootWebhook = () => api.post('/api/cm/inbox/setup-chatwoot
 export const pollInboxNow = () => api.post('/api/cm/inbox/poll-now').then(r => r.data)
 export const createLeadFromUnmatched = (data) => api.post('/api/cm/inbox/unmatched/create-lead', data).then(r => r.data)
 export const getInboxWebhookUrl = () => api.get('/api/cm/inbox/webhook-url').then(r => r.data)
-export const resyncGmailRead = () => api.post('/api/cm/inbox/resync-gmail-read').then(r => r.data)
+export const markInboxUnread = (leadId) => api.post(`/api/cm/inbox/lead/${leadId}/unread`).then(r => r.data)
