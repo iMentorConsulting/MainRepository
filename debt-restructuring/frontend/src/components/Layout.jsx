@@ -16,10 +16,12 @@ import {
   ChatBubbleLeftEllipsisIcon,
   BuildingOfficeIcon,
   SparklesIcon,
+  InboxIcon,
 } from '@heroicons/react/24/outline'
 import { toast } from 'react-hot-toast'
 import { hangupCall, getPayrollTargets } from '../api'
 import ExternalReferralBanner from './ExternalReferralBanner'
+import { useInbox } from './InboxContext'
 
 // Map English login names → Greek names as sent by Finance app
 const GREEK_NAME = {
@@ -31,6 +33,7 @@ const GREEK_NAME = {
 
 const nav = [
   { to: '/leads', label: 'Leads', Icon: UserGroupIcon },
+  { to: '/inbox', label: 'Εισερχόμενα', Icon: InboxIcon, badge: true },
   { to: '/', label: 'Υποθέσεις', Icon: HomeIcon, exact: true },
   { to: '/cases/new', label: 'Νέα Υπόθεση', Icon: PlusCircleIcon },
   { to: '/quick-quote', label: 'Γρήγορη Ανάλυση', Icon: BoltIcon },
@@ -53,6 +56,7 @@ export default function Layout({ auth, onLogout }) {
   const isHaris = auth.employee === 'HARIS'
   const allNav = isHaris ? [...nav, ...adminNav] : nav
   const [myTarget, setMyTarget] = useState(null)
+  const { summary: inboxSummary } = useInbox()
 
   useEffect(() => {
     getPayrollTargets().then(r => {
@@ -93,12 +97,17 @@ export default function Layout({ auth, onLogout }) {
         </div>
 
         <nav className="flex-1 px-3 py-4 space-y-1">
-          {nav.map(({ to, label, Icon, exact }) => (
+          {nav.map(({ to, label, Icon, exact, badge }) => (
             <NavLink key={to} to={to} end={exact}
               className={({ isActive }) =>
                 `flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
                   isActive ? 'bg-white text-blue-800' : 'text-blue-100 hover:bg-blue-700'}`}>
               <Icon className="w-5 h-5 shrink-0" />{label}
+              {badge && inboxSummary.unread_total > 0 && (
+                <span className="ml-auto min-w-[20px] h-5 px-1.5 rounded-full bg-red-600 text-white text-xs font-bold flex items-center justify-center">
+                  {inboxSummary.unread_total > 99 ? '99+' : inboxSummary.unread_total}
+                </span>
+              )}
             </NavLink>
           ))}
           {isHaris && (

@@ -293,6 +293,9 @@ def send_themis_link(lead) -> dict:
     Θέμις link. No-op while ENABLE_THEMIS is off."""
     if not themis_enabled():
         return {"ok": True, "skipped": "ENABLE_THEMIS is off"}
+    # The client already wrote to us (Unified Inbox) — no automated message to them any more
+    if getattr(lead, "last_inbound_at", None):
+        return {"ok": True, "skipped": "client already replied"}
 
     portal_base = os.getenv("FRONTEND_URL", "https://portal.i-mentor.gr").rstrip("/")
     link = f"{portal_base}/themis/{lead.themis_token}"

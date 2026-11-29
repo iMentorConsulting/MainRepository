@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { toast } from 'react-hot-toast'
 import { format, parseISO, differenceInDays, isPast } from 'date-fns'
 import { el } from 'date-fns/locale'
@@ -21,6 +21,8 @@ import {
 import * as api from '../api'
 import { PORTAL_BASE } from '../api'
 import { normalizeEmail } from '../utils/emailNormalization'
+import CommunicationThread from '../components/CommunicationThread'
+import { useInbox } from '../components/InboxContext'
 
 
 const EMPLOYEES = ['STELLA', 'VALLIA', 'SOFIA']
@@ -1083,8 +1085,19 @@ export function ThemisTranscriptModal({ lead, onClose }) {
 }
 
 // ── Expanded inline row ─────────────────────────────────────────────────────
-function ExpandedRow({ lead, currentEmployee, onUpdate, onDelete, colCount, templates, taxisnetLinks, allLeads }) {
+function ExpandedRow({ lead, currentEmployee, onUpdate, onDelete, colCount, templates, taxisnetLinks, allLeads, commSignal }) {
   const [tab, setTab] = useState('comments')
+  const { summary: inboxSummary } = useInbox()
+  const [commOpen, setCommOpen] = useState(!!commSignal)
+  const commRef = useRef(null)
+  const inboxUnread = inboxSummary.unread_by_client?.[String(lead.id)] || 0
+  // Opened from a notification / Inbox link: expand "Communication" and bring it into view
+  useEffect(() => {
+    if (!commSignal) return
+    setCommOpen(true)
+    const t = setTimeout(() => commRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 250)
+    return () => clearTimeout(t)
+  }, [commSignal])
   const [creatingCase, setCreatingCase] = useState(false)
   const [showThemisTranscript, setShowThemisTranscript] = useState(false)
   const navigate = useNavigate()
@@ -1232,6 +1245,20 @@ function ExpandedRow({ lead, currentEmployee, onUpdate, onDelete, colCount, temp
               </div>
             </div>
           )}
+          {/* Unified Inbox: Viber + email thread, same functions as the Inbox page */}
+          <div ref={commRef} className="bg-white rounded-xl border border-blue-100 mb-3">
+            <button onClick={() => setCommOpen(o => !o)}
+              className="w-full flex items-center gap-2 px-3 py-2 text-sm font-semibold text-blue-900 hover:bg-blue-50/60 rounded-xl">
+              <span>{commOpen ? '▾' : '▸'}</span>
+              <span>📨 Επικοινωνία — Viber &amp; Email</span>
+              {inboxUnread > 0 && <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[10px] font-bold flex items-center justify-center">{inboxUnread}</span>}
+            </button>
+            {commOpen && (
+              <div className="px-3 pb-3">
+                <CommunicationThread leadId={lead.id} mode="lead" currentEmployee={currentEmployee} />
+              </div>
+            )}
+          </div>
           <div className="bg-white rounded-xl p-3 border border-gray-100">
             {tab === 'comments' && <CommentPanel lead={lead} currentEmployee={currentEmployee} onUpdate={onUpdate} />}
             {tab === 'viber' && <ViberPanel lead={lead} onUpdate={onUpdate} templates={templates} />}
@@ -1246,7 +1273,9 @@ function ExpandedRow({ lead, currentEmployee, onUpdate, onDelete, colCount, temp
 }
 
 // ── Single lead row ─────────────────────────────────────────────────────────
-function LeadRow({ lead, currentEmployee, expanded, onToggle, onLeadUpdate, onLeadDelete, templates, taxisnetLinks, allLeads, selected, onSelect }) {
+function LeadRow({ lead, currentEmployee, expanded, onToggle, onLeadUpdate, onLeadDelete, templates, taxisnetLinks, allLeads, selected, onSelect, commSignal }) {
+  const { summary: inboxSummary } = useInbox()
+  const chatUnread = inboxSummary.unread_by_client?.[String(lead.id)] || 0
   const update = async (fields) => {
     try {
       const res = await api.patchLead(lead.id, fields)
@@ -1304,7 +1333,13 @@ function LeadRow({ lead, currentEmployee, expanded, onToggle, onLeadUpdate, onLe
 
         {/* Name — left aligned */}
         <td className="td text-left">
-          <div className="font-semibold text-blue-900 text-sm leading-tight">{lead.name || '—'}</div>
+          <div className="font-semibold text-blue-900 text-sm leading-tight">
+            {lead.name || '—'}
+            {chatUnread > 0 && (
+              <span className="ml-1.5 inline-flex items-center gap-0.5 align-middle text-[10px] font-bold bg-red-600 text-white rounded-full px-1.5 py-0.5"
+                title={`${chatUnread} μη αναγνωσμένα μηνύματα`}>💬 {chatUnread}</span>
+            )}
+          </div>
         </td>
 
         {/* Phone + Email — narrow */}
@@ -1401,7 +1436,7 @@ function LeadRow({ lead, currentEmployee, expanded, onToggle, onLeadUpdate, onLe
       {expanded && (
         <ExpandedRow
           lead={lead} currentEmployee={currentEmployee} onUpdate={onLeadUpdate} onDelete={onLeadDelete}
-          colCount={11} templates={templates} taxisnetLinks={taxisnetLinks} allLeads={allLeads}
+          colCount={11} templates={templates} taxisnetLinks={taxisnetLinks} allLeads={allLeads} commSignal={commSignal}
         />
       )}
     </>
@@ -1437,6 +1472,32 @@ export default function Leads({ currentEmployee }) {
   const [newLeadSaving, setNewLeadSaving] = useState(false)
   const [syncing, setSyncing] = useState(false)
 
+  // Deep links from notifications / Inbox: ?client=<leadId>&open=<leadId>&section=communication
+  const [urlParams, setUrlParams] = useSearchParams()
+  const [clientIds, setClientIds] = useState(null)      // all leads of one client (overrides filters)
+  const [commTarget, setCommTarget] = useState(null)    // {leadId, nonce} → expand + scroll "Communication"
+  const clientParam = urlParams.get('client')
+  const openParam = urlParams.get('open')
+  const sectionParam = urlParams.get('section')
+  useEffect(() => {
+    if (!clientParam && !openParam) { setClientIds(null); return }
+    let cancelled = false
+    ;(async () => {
+      if (clientParam) {
+        try {
+          const r = await api.getInboxClientLeads(clientParam)
+          if (!cancelled) setClientIds(r.data.ids)
+        } catch { if (!cancelled) setClientIds(null) }
+      }
+      if (openParam && !cancelled) {
+        setExpandedId(Number(openParam))
+        if (sectionParam === 'communication') setCommTarget({ leadId: Number(openParam), nonce: Date.now() })
+      }
+    })()
+    return () => { cancelled = true }
+  }, [clientParam, openParam, sectionParam])
+  const clearClientFilter = () => { setClientIds(null); setUrlParams({}) }
+
   const handleSync = async (full = false) => {
     setSyncing(true)
     try {
@@ -1467,6 +1528,12 @@ export default function Leads({ currentEmployee }) {
     const myId = ++loadIdRef.current
     setLoading(true)
     try {
+      if (clientIds) {
+        const resIds = await api.listLeads({ ids: clientIds })
+        if (myId !== loadIdRef.current) return
+        setLeads(resIds.data); setPage(1)
+        return
+      }
       const params = {}
       if (search) params.search = search
       if (filterStatus.length) params.status = filterStatus
@@ -1489,7 +1556,7 @@ export default function Leads({ currentEmployee }) {
     finally { if (myId === loadIdRef.current) setLoading(false) }
   }
 
-  useEffect(() => { load() }, [search, filterStatus, filterEmployees, filterDateFrom, filterDateTo])
+  useEffect(() => { load() }, [search, filterStatus, filterEmployees, filterDateFrom, filterDateTo, clientIds])
 
   useEffect(() => {
     api.getLeadTemplates().then(r => setTemplates(r.data || [])).catch(() => {})
@@ -1520,11 +1587,13 @@ export default function Leads({ currentEmployee }) {
   }
 
   let displayed = leads
-  if (hideCancelled && filterStatus.length === 0)
+  if (clientIds) {
+    // "All leads of this client": show every one of them, whatever the other filters say
+  } else if (hideCancelled && filterStatus.length === 0)
     displayed = displayed.filter(l => (l.status || '').toUpperCase() !== 'CANCEL')
-  if (filterStatus.length > 0)
+  if (!clientIds && filterStatus.length > 0)
     displayed = displayed.filter(l => filterStatus.includes((l.status || '').toUpperCase()))
-  if (filterDateFrom || filterDateTo) {
+  if (!clientIds && (filterDateFrom || filterDateTo)) {
     // Parse filter bounds as LOCAL midnight to match how parseAnyDate builds dates
     const parseLocalDate = s => { const [y,m,d] = s.split('-'); return new Date(+y, +m-1, +d) }
     displayed = displayed.filter(l => {
@@ -1538,11 +1607,11 @@ export default function Leads({ currentEmployee }) {
       return true
     })
   }
-  if (debtSearch.trim())
+  if (!clientIds && debtSearch.trim())
     displayed = displayed.filter(l => (l.total_debt || '').toLowerCase().includes(debtSearch.toLowerCase()))
 
   // Reminder filter — checks app_next_call (ISO) and next_call_sheet (free text)
-  if (filterReminder) {
+  if (!clientIds && filterReminder) {
     const _today = new Date()
     const todayDay = new Date(_today.getFullYear(), _today.getMonth(), _today.getDate())
     const weekEndDay = new Date(todayDay); weekEndDay.setDate(weekEndDay.getDate() + 7)
@@ -1804,6 +1873,12 @@ export default function Leads({ currentEmployee }) {
             </button>
           )
         })}
+        {clientIds && (
+          <div className="w-full flex items-center gap-2 text-xs bg-blue-50 border border-blue-200 text-blue-800 rounded-lg px-3 py-1.5 mb-1">
+            📨 Εμφανίζονται όλα τα leads του πελάτη ({clientIds.length})
+            <button onClick={clearClientFilter} className="ml-auto underline hover:text-blue-950">✕ Επιστροφή στη λίστα</button>
+          </div>
+        )}
         {hasFilters && (
           <button onClick={() => { setFilterStatus([]); setFilterEmployees([]); setFilterMonths([]); setSearch(''); setDebtSearch(''); setFilterReminder('') }}
             className="text-xs text-gray-400 hover:text-red-500 px-2 ml-1">
@@ -1913,6 +1988,7 @@ export default function Leads({ currentEmployee }) {
                     allLeads={leads}
                     selected={selectedIds.has(lead.id)}
                     onSelect={toggleSelect}
+                    commSignal={commTarget && commTarget.leadId === lead.id ? commTarget.nonce : 0}
                   />
                 ))}
               </tbody>

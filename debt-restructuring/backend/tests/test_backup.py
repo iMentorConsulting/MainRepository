@@ -49,6 +49,9 @@ def populate(eng):
         s.add(models.ThemisSession(lead_id=1, transcript=[{"role": "themis", "text": "Γεια"}], status="done"))
         s.add(models.CallAttempt(lead_id=1, consultant="SOFIA", answered=True, duration_seconds=42, notes="ν"))
         s.add(models.ViberMessage(lead_id=1, consultant="SOFIA", message="μήνυμα", success=True))
+        s.add(models.InboxMessage(lead_id=1, channel="email", direction="in", external_id="g1", mailbox="help@i-mentor.gr",
+                                  conversation_ref="t1", contact="d@x.gr", subject="Θέμα", text="Γεια σας",
+                                  attachments=[{"name": "a.pdf"}], ts=t, rfc_message_id="<a-b@x>"))
         s.add(models.AccountantAssignment(employee="STELLA", accountant_id="A1", notes="n"))
         s.commit()
 

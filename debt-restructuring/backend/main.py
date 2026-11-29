@@ -7,7 +7,7 @@ from dotenv import load_dotenv
 
 from database import engine, Base
 from models import Case, AppConfig, Lead, IrisPayment, ThemisSession, FinancePayment
-from routers import cases, statistics, public, config, leads, auth, external, payments, notifications, themis, analytics, finance, accountants
+from routers import cases, statistics, public, config, leads, auth, external, payments, notifications, themis, analytics, finance, accountants, inbox as inbox_router
 from routers import finance_intake as finance_intake_router
 from auth_utils import get_current_user, require_admin
 
@@ -231,6 +231,14 @@ def run_migrations():
             except Exception:
                 pass
 
+        # Unified Inbox
+        for col_ddl in ["ALTER TABLE leads ADD COLUMN last_inbound_at DATETIME"]:
+            try:
+                conn.execute(text(col_ddl))
+                conn.commit()
+            except Exception:
+                pass
+
         # Normalize all existing Lead.status values to the 5 canonical,
         # uppercase groups (CALL/HOT/ACTIVE/DEAL/CANCEL) — older rows may
         # hold lowercase or otherwise inconsistent values. Idempotent, safe
@@ -302,6 +310,7 @@ app.include_router(analytics.router)
 app.include_router(finance.router)
 app.include_router(finance.api_router)
 app.include_router(accountants.router)
+app.include_router(inbox_router.router)
 app.include_router(finance_intake_router.router)
 
 
@@ -316,6 +325,25 @@ def _run_backup_safe():
               f"({result.get('case_count')} cases, {result.get('lead_count')} leads, {result.get('size_bytes')} bytes) {local_ok} {drive_ok}")
     except Exception as e:
         print(f"[Backup] FAILED — {e}")
+
+
+def _run_inbox_poll_safe():
+    """Every 60 s: pull recent Gmail mail of the configured mailboxes into the unified Inbox."""
+    if not os.getenv("GOOGLE_SERVICE_ACCOUNT_JSON", "").strip():
+        return
+    try:
+        from database import SessionLocal
+        import inbox as _inbox
+        db = SessionLocal()
+        try:
+            res = _inbox.poll_all_mailboxes(db)
+            stored = sum(v.get("stored", 0) for v in res.values() if isinstance(v, dict))
+            if stored:
+                print(f"[Inbox] Gmail poll stored {stored} message(s): {res}")
+        finally:
+            db.close()
+    except Exception as e:
+        print(f"[Inbox] Gmail poll FAILED — {e}")
 
 
 def _run_backup_freshness_safe():
@@ -440,6 +468,7 @@ def _run_morning_leads_report_safe():
         return {"ok": False, "error": str(e)}
 
 
+_scheduler.add_job(_run_inbox_poll_safe,              "interval", seconds=60, max_instances=1, coalesce=True, misfire_grace_time=30)  # unified Inbox: Gmail every 60 s
 _scheduler.add_job(_run_leads_sync_safe,              "cron", hour=8, minute=45, timezone="Europe/Athens")  # Daily 08:45 Athens
 _scheduler.add_job(_run_full_leads_sync_safe,         "cron", day_of_week="sun", hour=3, minute=0, timezone="Europe/Athens")  # Weekly Sunday 3am
 _scheduler.add_job(_run_sync_health_check_safe,       "cron", hour=9, minute=0, timezone="Europe/Athens")  # Daily 09:00 Athens
@@ -608,7 +637,7 @@ def upload_docs(_: str = Depends(require_admin)):
   2. Ξαναβάλε τα environment variables (ΟΝΟΜΑΤΑ· οι τιμές είναι στον password manager):
        SECRET_KEY, DATABASE_URL (αν Postgres), GOOGLE_SERVICE_ACCOUNT_JSON,
        GOOGLE_DRIVE_BACKUP_FOLDER_ID, GOOGLE_SHEET_ID και Gmail OAuth (GMAIL_*),
-       ADMIN_EMAIL, CHATWOOT_*, FINANCE_*, LEAD_INTAKE_API_KEY, META_CAPI_TOKEN,
+       ADMIN_EMAIL, CHATWOOT_* (συμπ. CHATWOOT_WEBHOOK_SECRET), INBOX_MAILBOXES, FINANCE_*, LEAD_INTAKE_API_KEY, META_CAPI_TOKEN,
        OPENAI/ANTHROPIC κλειδί για Θέμις, καθώς και οι κωδικοί υπαλλήλων.
   3. Κατέβασε το πιο πρόσφατο Exodikastikos-backup_*.json.gz από αυτόν τον φάκελο.
   4. Από τον φάκελο debt-restructuring/backend σε οποιονδήποτε υπολογιστή με Python:

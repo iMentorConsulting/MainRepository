@@ -23,6 +23,8 @@ import ThemisConversations from './pages/ThemisConversations'
 import LogistisOutreach from './pages/LogistisOutreach'
 import LogistisAdmin from './pages/LogistisAdmin'
 import NotificationListener from './components/NotificationListener'
+import { InboxProvider } from './components/InboxContext'
+import Inbox from './pages/Inbox'
 import { loginUser } from './api'
 
 const SESSION_MS = 8 * 60 * 60 * 1000  // 8 hours
@@ -77,6 +79,7 @@ export default function App() {
     <BrowserRouter>
       <Toaster position="top-right" toastOptions={{ duration: 3000 }} />
       <NotificationListener enabled={!!auth} />
+      <InboxProvider enabled={!!auth}>
       <Routes>
         {/* Public client preview — no auth */}
         <Route path="/preview/:token" element={<ClientPreview />} />
@@ -102,6 +105,7 @@ export default function App() {
             <Route path="/finances" element={<FinancialDashboard currentEmployee={auth.employee} />} />
             <Route path="/winback" element={<Winback currentEmployee={auth.employee} />} />
             <Route path="/leads" element={<Leads currentEmployee={auth.employee} />} />
+            <Route path="/inbox" element={<Inbox currentEmployee={auth.employee} />} />
             <Route path="/lead-lists" element={<LeadLists currentEmployee={auth.employee} />} />
             <Route path="/payments" element={<IrisPayments currentEmployee={auth.employee} />} />
             <Route path="/leads-reporting" element={<LeadsReporting currentEmployee={auth.employee} />} />
@@ -113,6 +117,7 @@ export default function App() {
           </Route>
         )}
       </Routes>
+      </InboxProvider>
     </BrowserRouter>
   )
 }

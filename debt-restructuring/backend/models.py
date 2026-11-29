@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, Float, String, Text, DateTime, JSON, Boolean
+from sqlalchemy import Column, Integer, Float, String, Text, DateTime, JSON, Boolean, UniqueConstraint
 from database import Base
 from datetime import datetime
 import secrets
@@ -143,9 +143,37 @@ class Lead(Base):
     capi_sent_at = Column(DateTime, nullable=True)
     capi_error = Column(Text, default="")
 
+    # Unified Inbox: when the client last wrote to us (Viber / email) — stops automated follow-ups
+    last_inbound_at = Column(DateTime, nullable=True)
+
     # Timestamps
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow)
+
+
+class InboxMessage(Base):
+    """Unified Inbox: one row per Viber (Chatwoot) message or email (Gmail), in or out."""
+    __tablename__ = "inbox_messages"
+    __table_args__ = (UniqueConstraint("channel", "mailbox", "external_id", name="uq_inbox_channel_mailbox_ext"),)
+
+    id = Column(Integer, primary_key=True, index=True)
+    lead_id = Column(Integer, nullable=True, index=True)      # NULL = sender matches no lead
+    channel = Column(String, nullable=False, index=True)      # viber | email
+    direction = Column(String, nullable=False)                # in | out
+    external_id = Column(String, nullable=False)              # Chatwoot message id / Gmail message id (never parsed)
+    mailbox = Column(String, nullable=False, default="")      # email: the mailbox; viber: ""
+    conversation_ref = Column(String, default="", index=True) # Chatwoot conversation id / Gmail threadId
+    contact = Column(String, default="", index=True)          # phone digits / email address
+    contact_name = Column(String, default="")
+    subject = Column(String, default="")
+    text = Column(Text, default="")
+    attachments = Column(JSON, default=list)
+    ts = Column(DateTime, default=datetime.utcnow, index=True)
+    is_read = Column(Boolean, default=False, index=True)
+    read_by = Column(String, default="")
+    sent_by = Column(String, default="")
+    rfc_message_id = Column(String, default="")               # email Message-ID header
+    created_at = Column(DateTime, default=datetime.utcnow)
 
 
 class FinancePayment(Base):

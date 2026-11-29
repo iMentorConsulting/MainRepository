@@ -206,6 +206,18 @@ export const exportData = async () => {
   URL.revokeObjectURL(url)
 }
 
+// Unified Inbox (Viber + email)
+export const getInboxSummary = (afterId) => api.get('/inbox/summary', { params: afterId != null ? { after_id: afterId } : {} })
+export const getInboxConversations = (params) => api.get('/inbox/conversations', { params })
+export const getInboxThread = (ref) => api.get('/inbox/thread', { params: ref })
+export const markInboxRead = (ref) => api.post('/inbox/read', ref)
+export const markInboxUnread = (ref) => api.post('/inbox/unread', ref)
+export const sendInboxMessage = (data) => api.post('/inbox/send', data)
+export const createLeadFromInbox = (contact, name) => api.post('/inbox/create-lead', { contact, name })
+export const getInboxClientLeads = (leadId) => api.get(`/inbox/client-leads/${leadId}`)
+export const getInboxStatus = () => api.get('/inbox/status')
+export const startInboxBackfill = () => api.post('/inbox/backfill')
+
 // Public (no auth)
 export const getPublicCase = (token, vat, notrack = false) => {
   const params = {}

@@ -363,6 +363,7 @@ def _lead_to_dict(lead: Lead) -> dict:
         "taxisnet_password_2": getattr(lead, "taxisnet_password_2", "") or "",
         "created_at": lead.created_at.isoformat() if lead.created_at else None,
         "updated_at": lead.updated_at.isoformat() if lead.updated_at else None,
+        "last_inbound_at": (lead.last_inbound_at.isoformat() + "Z") if getattr(lead, "last_inbound_at", None) else None,
     }
 
 
@@ -434,9 +435,14 @@ def list_leads(
     date_from: Optional[str] = Query(default=None),
     date_to: Optional[str] = Query(default=None),
     max_years: int = 3,
+    ids: Optional[List[int]] = Query(default=None),
     db: Session = Depends(get_db),
 ):
     q = db.query(Lead)
+    if ids:
+        # "All leads of this client" (opened from the Inbox): no date window, no other filter
+        leads = q.filter(Lead.id.in_(ids)).order_by(Lead.sheet_row_num.desc().nullslast(), Lead.id.desc()).all()
+        return [_lead_to_dict(l) for l in leads]
 
     # Limit to last N years by sync date for performance (unless years are explicitly specified)
     if not years:
