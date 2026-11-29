@@ -39,12 +39,17 @@ export default function InboxNotifier() {
           beep()
           fresh.slice(0, 3).forEach(m => {
             toast.custom((t) => (
-              <div onClick={() => { toast.dismiss(t.id); navigate(m.lead_id ? `/inbox?lead=${m.lead_id}` : '/inbox') }}
+              <div onClick={() => { toast.dismiss(t.id); navigate(m.lead_id ? `/leads?open=${m.lead_id}` : '/inbox') }}
                 className="cursor-pointer max-w-sm bg-white shadow-lg rounded-xl border-l-4 border-violet-500 p-3">
                 <div className="text-sm font-semibold text-gray-900">{m.channel === 'viber' ? '💜 Νέο Viber' : '✉️ Νέο email'} — {m.name}</div>
+                {m.program && <div className="text-[11px] text-violet-700 font-medium">{m.program}{m.lead_count > 1 ? ` · +${m.lead_count - 1} ακόμα lead` : ''}</div>}
                 <div className="text-xs text-gray-600 mt-0.5 line-clamp-2">{m.snippet}</div>
+                <div className="flex gap-3 mt-1.5 text-[11px]">
+                  <span className="text-violet-700 font-semibold">Άνοιγμα καρτέλας →</span>
+                  {m.lead_id && <span onClick={(e) => { e.stopPropagation(); toast.dismiss(t.id); navigate(`/inbox?lead=${m.lead_id}`) }} className="text-gray-500 hover:underline">Απάντηση</span>}
+                </div>
               </div>
-            ), { duration: 9000 })
+            ), { duration: 10000 })
           })
           if ('Notification' in window && Notification.permission === 'granted' && document.hidden) {
             const m = fresh[0]

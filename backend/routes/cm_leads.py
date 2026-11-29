@@ -498,6 +498,7 @@ def list_leads(
     ermis_filter: Optional[str] = None,  # not_sent | pending | completed
     reminder: Optional[str] = None,   # overdue | today | week | none
     min_score: Optional[int] = None,
+    client_of: Optional[int] = None,   # all leads of the same client (phone / email / ΑΦΜ) as this lead id
     date_from: Optional[date] = None,
     date_to: Optional[date] = None,
     q: Optional[str] = None,
@@ -571,6 +572,12 @@ def list_leads(
             query = query.filter(CMLead.next_call_date >= today, CMLead.next_call_date <= today + timedelta(days=7))
         elif reminder == "none":
             query = query.filter(CMLead.next_call_date == None)  # noqa: E711
+    if client_of:
+        _base = db.query(CMLead).filter(CMLead.id == client_of).first()
+        if _base:
+            from inbox import client_conditions
+            _conds = client_conditions(_base)
+            query = query.filter(or_(*_conds)) if _conds else query.filter(CMLead.id == client_of)
     if min_score is not None:
         query = query.filter(CMLead.score >= min_score)
     if date_from:

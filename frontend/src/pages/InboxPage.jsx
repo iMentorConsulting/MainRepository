@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useSearchParams, Link } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import {
   getInboxConversations, getInboxThread, markInboxRead, sendInboxMessage, getInboxSummary,
@@ -165,8 +165,20 @@ export default function InboxPage() {
                   <div className="font-semibold text-gray-900 truncate">{thread?.lead?.name || '…'}</div>
                   <div className="text-[11px] text-gray-500 truncate">{thread?.lead?.program} · {thread?.lead?.phone || '—'} · {thread?.lead?.email || '—'}</div>
                 </div>
-                <a href={`/leads?q=${encodeURIComponent(thread?.lead?.name || '')}`} className="ml-auto text-xs text-blue-600 hover:underline shrink-0">Καρτέλα lead</a>
+                <Link to={`/leads?open=${selected}`} className="ml-auto text-xs text-blue-600 hover:underline shrink-0">Καρτέλα lead →</Link>
               </div>
+              {thread?.client_leads?.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5 px-4 py-1.5 bg-white border-b text-[11px]">
+                  <span className="text-gray-400">Leads πελάτη:</span>
+                  {thread.client_leads.map(cl => (
+                    <Link key={cl.id} to={`/leads?open=${cl.id}`} title={`${cl.status}${cl.assigned_name ? ' · ' + cl.assigned_name : ''}`}
+                      className={`px-2 py-0.5 rounded-full border ${cl.current ? 'bg-violet-100 border-violet-400 text-violet-700 font-semibold' : 'bg-gray-50 border-gray-300 text-gray-600 hover:bg-gray-100'}`}>
+                      {cl.program || 'Lead'} · {cl.status}
+                    </Link>
+                  ))}
+                  {thread.other_leads_hidden > 0 && <span className="text-gray-400">+{thread.other_leads_hidden} σε άλλον σύμβουλο</span>}
+                </div>
+              )}
               {warn && <div className="mx-4 mt-2 text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded p-2">{warn}</div>}
               <div className="flex-1 overflow-y-auto p-4 space-y-2">
                 {loadingThread && <div className="text-xs text-gray-400">Φόρτωση ιστορικού…</div>}

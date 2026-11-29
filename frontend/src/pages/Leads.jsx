@@ -15,7 +15,7 @@ import {
   EyeIcon, EyeSlashIcon, DocumentDuplicateIcon,
 } from '@heroicons/react/24/outline'
 import toast from 'react-hot-toast'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import LeadComms from '../components/LeadComms'
 import { useInbox } from '../inboxStore'
 
@@ -1261,7 +1261,7 @@ export default function Leads() {
   const [data, setData] = useState({ items: [], total: 0, page: 1, page_size: 50 })
   const [options, setOptions] = useState({ statuses: LEAD_STATUSES, agents: [], programs: [], program_titles: [], consultants: [], status_counts: {}, total: 0 })
   const [loading, setLoading] = useState(true)
-  const [filters, setFilters] = useState({ status: '', consultant: [], program: [], program_title: [], q: '', reminder: '', min_score: '', ermis_filter: '', date_from: '', date_to: '' })
+  const [filters, setFilters] = useState({ status: '', consultant: [], program: [], program_title: [], q: '', reminder: '', min_score: '', client_of: '', ermis_filter: '', date_from: '', date_to: '' })
   const [sort, setSort] = useState({ sort: 'created_at', direction: 'desc' })
   const [page, setPage] = useState(1)
   const [showNew, setShowNew] = useState(false)
@@ -1269,6 +1269,8 @@ export default function Leads() {
   const [showBulkSend, setShowBulkSend] = useState(false)
   const [onboardBusy, setOnboardBusy] = useState(false)
   const [expandedId, setExpandedId] = useState(null)
+  const [searchParams, setSearchParams] = useSearchParams()
+  const openParam = searchParams.get('open')
   const [hideCancel, setHideCancel] = useState(true)   // CANCEL hidden by default
   const [selectedIds, setSelectedIds] = useState(new Set())
   const [bulkBusy, setBulkBusy] = useState(false)
@@ -1287,13 +1289,21 @@ export default function Leads() {
         else if (v) params[k] = v
       })
       // Hide CANCEL by default, unless the user explicitly filtered to CANCEL
-      if (hideCancel && filters.status !== 'CANCEL') params.exclude_status = 'CANCEL'
+      if (hideCancel && filters.status !== 'CANCEL' && !filters.client_of) params.exclude_status = 'CANCEL'
       setData(await getLeads(params))
     } catch { toast.error('Σφάλμα φόρτωσης leads') } finally { setLoading(false) }
   }, [filters, sort, page, hideCancel])
   const loadOptions = useCallback(() => { getLeadFilterOptions().then(setOptions).catch(() => {}) }, [])
 
   useEffect(() => { load() }, [load])
+  // Deep link from a notification / the Inbox: show every lead of that client and open the card
+  useEffect(() => {
+    if (openParam) {
+      setPage(1)
+      setFilters(f => ({ ...f, client_of: Number(openParam), status: '' }))
+      setExpandedId(Number(openParam))
+    }
+  }, [openParam]) // eslint-disable-line
   useEffect(() => { loadOptions() }, [loadOptions])
   // Silently fix assigned_name/agent_id mismatches on page load (admin only)
   useEffect(() => { if (getAuth()?.user?.role === 'admin') normalizeConsultants().catch(() => {}) }, [])
@@ -1511,6 +1521,13 @@ export default function Leads() {
           <button key={s} onClick={() => setFilter({ status: filters.status === s ? '' : s })} className={`px-3 py-1 rounded-full text-xs font-semibold border ${filters.status === s ? 'ring-2 ring-offset-1 ring-blue-400 ' : ''}${STATUS_BADGE[s]} border-transparent`}>{s} ({counts[s] || 0})</button>
         ))}
       </div>
+      {filters.client_of ? (
+        <div className="flex flex-wrap items-center gap-2 mb-3 px-3 py-2 rounded-lg bg-violet-50 border border-violet-200 text-sm text-violet-800">
+          <span>👤 Τα leads του πελάτη ({data.total ?? data.items?.length ?? 0}) — ανοιχτή η καρτέλα που αφορά το μήνυμα.</span>
+          <Link to={`/inbox?lead=${filters.client_of}`} className="underline text-violet-700">💬 Άνοιγμα συνομιλίας</Link>
+          <button onClick={() => { setFilters(f => ({ ...f, client_of: '' })); setSearchParams({}) }} className="ml-auto text-xs border border-violet-300 rounded px-2 py-0.5 hover:bg-violet-100">✕ Όλα τα leads</button>
+        </div>
+      ) : null}
       {/* Reminder chips */}
       <div className="flex flex-wrap items-center gap-2 mb-2">
         <span className="text-xs text-gray-400">Reminder:</span>

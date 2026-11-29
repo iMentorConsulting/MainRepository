@@ -110,6 +110,30 @@ def match_lead(db: Session, phone: Optional[str] = None, email: Optional[str] = 
     return q.order_by(closed, CMLead.created_at.desc()).first()
 
 
+def client_conditions(lead: CMLead) -> list:
+    """SQL conditions that match every lead of the SAME client (same phone, email or ΑΦΜ)."""
+    conds = []
+    for ph in (lead.phone, lead.phone2):
+        key = _last10(ph)
+        if len(key) == 10:
+            conds.append(func.right(func.regexp_replace(func.coalesce(CMLead.phone, ""), r"\D", "", "g"), 10) == key)
+            conds.append(func.right(func.regexp_replace(func.coalesce(CMLead.phone2, ""), r"\D", "", "g"), 10) == key)
+    em = (lead.email or "").strip().lower()
+    if em:
+        conds.append(func.lower(CMLead.email) == em)
+    if lead.afm:
+        conds.append(CMLead.afm == lead.afm)
+    return conds
+
+
+def client_leads(db: Session, lead: CMLead) -> list:
+    conds = client_conditions(lead)
+    if not conds:
+        return [lead]
+    rows = db.query(CMLead).filter(or_(*conds)).order_by(CMLead.created_at.desc()).all()
+    return rows or [lead]
+
+
 # ── storing ───────────────────────────────────────────────────────────────────
 
 def _norm_text(t: str) -> str:
@@ -475,16 +499,20 @@ def summary(user: CMUser = Depends(get_current_user), db: Session = Depends(get_
     by_lead = {str(l): n for l, n in rows if l}
     nolead = sum(n for l, n in rows if not l) if _is_admin(user) else 0
     latest = base.order_by(CMInboxMessage.ts.desc()).limit(8).all()
-    names = {}
+    names, progs, counts = {}, {}, {}
     ids = {m.lead_id for m in latest if m.lead_id}
     if ids:
-        names = {i: n for i, n in db.query(CMLead.id, CMLead.name).filter(CMLead.id.in_(ids)).all()}
+        for lead in db.query(CMLead).filter(CMLead.id.in_(ids)).all():
+            names[lead.id] = lead.name
+            progs[lead.id] = lead.program_title or lead.program
+            counts[lead.id] = len(client_leads(db, lead))
     return {
         "unread_total": sum(by_lead.values()) + nolead,
         "unread_by_lead": by_lead,
         "unread_nolead": nolead,
         "latest": [{"id": m.id, "lead_id": m.lead_id, "channel": m.channel,
                     "name": (names.get(m.lead_id) if m.lead_id else None) or m.contact_name or m.contact or "Άγνωστος",
+                    "program": progs.get(m.lead_id), "lead_count": counts.get(m.lead_id, 1),
                     "snippet": _snippet(m), "ts": m.ts.isoformat() + "Z"} for m in latest],
     }
 
@@ -553,10 +581,15 @@ def thread(lead_id: int, user: CMUser = Depends(get_current_user), db: Session =
     hydrate_lead(db, lead)
     msgs = (db.query(CMInboxMessage).filter(CMInboxMessage.lead_id == lead_id)
             .order_by(CMInboxMessage.ts.asc()).all())
+    siblings = client_leads(db, lead)
+    mine = [l for l in siblings if _can_see_lead(user, l)]
     return {
         "lead": {"id": lead.id, "name": lead.name, "phone": lead.phone, "email": lead.email,
                  "program": lead.program_title or lead.program, "status": lead.status,
                  "assigned_name": lead.assigned_name},
+        "client_leads": [{"id": l.id, "program": l.program_title or l.program, "status": l.status,
+                          "assigned_name": l.assigned_name, "current": l.id == lead.id} for l in mine],
+        "other_leads_hidden": len(siblings) - len(mine),
         "messages": [_msg_dict(m) for m in msgs],
         "last_inbound_channel": next((m.channel for m in reversed(msgs) if m.direction == "in"), None),
     }
