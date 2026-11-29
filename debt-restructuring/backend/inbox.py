@@ -546,15 +546,32 @@ def poll_gmail(db: Session, mailbox: str, query: str = "newer_than:2d", force_re
     return counts
 
 
+def gmail_status(db: Session) -> dict:
+    out = {}
+    for mb in mailboxes():
+        try:
+            out[mb] = json.loads(_cfg_get(db, f"inbox_gmail_status_{mb}") or "{}")
+        except Exception:
+            out[mb] = {}
+    return out
+
+
 def poll_all_mailboxes(db: Session) -> dict:
     out = {}
     for mb in mailboxes():
         try:
             out[mb] = poll_gmail(db, mb)
+            status = {"ok": True, "at": _utcnow().isoformat() + "Z", "stored": out[mb].get("stored", 0)}
         except Exception as e:
             db.rollback()
             logger.warning(f"[Inbox] poll {mb} failed: {e}")
             out[mb] = {"error": str(e)}
+            status = {"ok": False, "at": _utcnow().isoformat() + "Z", "error": str(e)[:300]}
+        try:
+            _cfg_set(db, f"inbox_gmail_status_{mb}", json.dumps(status))
+            db.commit()
+        except Exception:
+            db.rollback()
     return out
 
 
@@ -801,6 +818,15 @@ def _thread_rows(db, group, contacts, channel="email"):
     return q.order_by(InboxMessage.ts.asc(), InboxMessage.id.asc()).all()
 
 
+def _norm_subject(s: str) -> str:
+    s = (s or "").strip()
+    while True:
+        n = re.sub(r"(?i)^\s*(re|απ|fwd|fw)\s*:\s*", "", s)
+        if n == s:
+            return s.lower()
+        s = n
+
+
 def send_email(db: Session, lead: Lead, text: str, user: str, subject: str = "", to: str = None,
                group: list = None, contacts: list = None) -> InboxMessage:
     text = (text or "").strip()
@@ -815,11 +841,16 @@ def send_email(db: Session, lead: Lead, text: str, user: str, subject: str = "",
     mailbox = (last_any.mailbox if last_any else "") or mailboxes()[0]
     thread_id = last_any.conversation_ref if last_any else None
 
-    base_subject = (last_any.subject if last_any and last_any.subject else "") or subject or "i-Mentor Συμβουλευτική"
-    if last_any and not re.match(r"(?i)^\s*(re|απ)\s*:", base_subject):
-        base_subject = f"Re: {base_subject}"
-    elif not last_any and subject:
-        base_subject = subject
+    subject = (subject or "").strip()
+    # A subject that differs from the thread's (apart from Re:/Fwd:) starts a NEW thread
+    new_thread = bool(subject and (not last_any or _norm_subject(subject) != _norm_subject(last_any.subject)))
+    if new_thread or not last_any:
+        base_subject = subject or "i-Mentor Συμβουλευτική"
+        last_any, thread_id, rows = None, None, []
+    else:
+        base_subject = last_any.subject or subject or "i-Mentor Συμβουλευτική"
+        if not re.match(r"(?i)^\s*(re|απ)\s*:", base_subject):
+            base_subject = f"Re: {base_subject}"
 
     consultant = GREEK_NAME.get((user or "").upper(), user or "")
     body = f"{text}\n\n--\n{consultant}\nΣύμβουλος — i-Mentor Consulting\n{mailbox}"

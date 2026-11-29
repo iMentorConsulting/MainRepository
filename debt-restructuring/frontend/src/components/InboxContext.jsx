@@ -57,10 +57,16 @@ export function InboxProvider({ enabled, children }) {
                 </p>
                 <p className="text-sm text-gray-600 mt-0.5 line-clamp-2">{m.snippet}</p>
               </div>
-              <button className="text-xs text-blue-600 hover:underline mt-1"
-                onClick={() => { toast.dismiss(t.id); navRef.current(inboxLink(m)) }}>
-                Άνοιγμα στο Inbox →
-              </button>
+              <div className="flex gap-2 mt-2">
+                <button className="text-xs font-semibold bg-blue-600 text-white rounded px-2.5 py-1 hover:bg-blue-700"
+                  onClick={() => { toast.dismiss(t.id); navRef.current(leadCardLink(m.lead_id)) }}>
+                  📂 Lead · Επικοινωνία
+                </button>
+                <button className="text-xs font-semibold bg-gray-100 text-gray-700 rounded px-2.5 py-1 hover:bg-gray-200"
+                  onClick={() => { toast.dismiss(t.id); navRef.current(inboxLink(m)) }}>
+                  📥 Inbox
+                </button>
+              </div>
             </div>
           ), { position: 'top-right', duration: 9000 })
         }

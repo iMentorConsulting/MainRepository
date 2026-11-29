@@ -307,6 +307,7 @@ def status(user: str = Depends(get_current_user), db: Session = Depends(get_db))
         "webhook_secret_length": len(_webhook_secret()),
         "gmail_configured": bool(os.getenv("GOOGLE_SERVICE_ACCOUNT_JSON", "").strip()),
         "mailboxes": svc.mailboxes(),
+        "gmail": svc.gmail_status(db),
         "backfill": svc.backfill_status(db),
         "message_count": db.query(func.count(InboxMessage.id)).scalar() or 0,
     }

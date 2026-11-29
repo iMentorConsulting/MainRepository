@@ -79,6 +79,11 @@ export default function Inbox({ currentEmployee }) {
         {summary.unread_total > 0 && <span className="text-xs font-bold bg-red-600 text-white rounded-full px-2 py-0.5">{summary.unread_total} μη αναγνωσμένα</span>}
         {running && <span className="text-xs text-blue-600 animate-pulse">Εισαγωγή ιστορικού τελευταίων 3 μηνών…</span>}
         {backfill && !backfill.chatwoot_configured && <span className="text-xs text-amber-600">Chatwoot δεν είναι ρυθμισμένο</span>}
+        {backfill && isAdmin && Object.entries(backfill.gmail || {}).map(([mb, g]) => (
+          g.ok === false
+            ? <span key={mb} className="text-xs text-red-600" title={g.error}>✉️ Gmail {mb}: ΣΦΑΛΜΑ — {String(g.error || '').slice(0, 90)}</span>
+            : g.ok ? <span key={mb} className="text-xs text-green-600">✉️ Gmail {mb}: ΟΚ</span> : null
+        ))}
         {backfill && isAdmin && (backfill.webhook_secret_set ? <span className="text-xs text-gray-400">webhook secret: {backfill.webhook_secret_length} χαρ.</span> : <span className="text-xs text-amber-600">Λείπει CHATWOOT_WEBHOOK_SECRET (δεν θα έρχονται νέα Viber)</span>)}
       </div>
 

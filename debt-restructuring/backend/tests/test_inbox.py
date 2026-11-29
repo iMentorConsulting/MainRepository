@@ -281,6 +281,38 @@ class SendTests(Base_):
         self.assertEqual(self.db.query(InboxMessage).filter_by(external_id="sent1").count(), 1)
 
 
+class NewThreadTests(Base_):
+    def _setup(self):
+        now = int(datetime.utcnow().timestamp() * 1000)
+        g = FakeGmail({"g1": {"from": "maria@example.gr", "to": "help@i-mentor.gr", "subject": "Ερώτηση",
+                              "labels": ["INBOX"], "body": "x", "ts_ms": now, "thread": "TH1"}})
+        ib.poll_gmail(self.db, "help@i-mentor.gr", svc=g)
+        sent = {}
+
+        class Svc:
+            def users(s): return s
+            def messages(s): return s
+            def send(s, userId, body):
+                sent.update(body)
+                return _Exec({"id": "n1", "threadId": "NEW"})
+        return sent, Svc()
+
+    def test_changed_subject_starts_new_thread(self):
+        sent, svc = self._setup()
+        with mock.patch.object(ib, "gmail_service", return_value=svc):
+            row = ib.send_email(self.db, self.a, "Νέο θέμα", "SOFIA", subject="Κάτι εντελώς άλλο", group=[self.a.id])
+        raw = base64.urlsafe_b64decode(sent["raw"]).decode("utf-8", errors="replace")
+        self.assertNotIn("threadId", sent)
+        self.assertNotIn("In-Reply-To", raw)
+        self.assertEqual(row.subject, "Κάτι εντελώς άλλο")
+
+    def test_same_subject_with_re_stays_in_thread(self):
+        sent, svc = self._setup()
+        with mock.patch.object(ib, "gmail_service", return_value=svc):
+            ib.send_email(self.db, self.a, "Απάντηση", "SOFIA", subject="Re: Ερώτηση", group=[self.a.id])
+        self.assertEqual(sent["threadId"], "TH1")
+
+
 class EndpointTests(Base_):
     """Webhook secret + visibility through the real FastAPI app."""
     def test_webhook_secret(self):

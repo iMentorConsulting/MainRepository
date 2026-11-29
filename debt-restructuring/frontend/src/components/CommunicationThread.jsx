@@ -85,6 +85,7 @@ export default function CommunicationThread({ leadId, mode = 'lead', active = tr
   const [channel, setChannel] = useState('viber')
   const [text, setText] = useState('')
   const [subject, setSubject] = useState('')
+  const [subjectTouched, setSubjectTouched] = useState(false)
   const [sending, setSending] = useState(false)
   const [fresh, setFresh] = useState(() => new Set())
   const suppressAutoRead = useRef(false)     // set after "Mark unread" — stays until the thread is closed/changed
@@ -106,7 +107,7 @@ export default function CommunicationThread({ leadId, mode = 'lead', active = tr
 
   // (re)load when the conversation changes
   useEffect(() => {
-    setData(null); setTab('all'); setText(''); setSubject(''); setFresh(new Set())
+    setData(null); setTab('all'); setText(''); setSubject(''); setSubjectTouched(false); setFresh(new Set())
     suppressAutoRead.current = false; channelInit.current = false; stickBottom.current = true
     load()
   }, [key, load])
@@ -152,14 +153,21 @@ export default function CommunicationThread({ leadId, mode = 'lead', active = tr
     } catch { toast.error('Αποτυχία αλλαγής κατάστασης') }
   }
 
+  const normSubj = (v) => { let s = (v || '').trim(); for (;;) { const n = s.replace(/^\s*(re|απ|fwd|fw)\s*:\s*/i, ''); if (n === s) return s.toLowerCase(); s = n } }
+  const lastEmailSubject = [...(data?.messages || [])].reverse().find(m => m.channel === 'email')?.subject || ''
+  const replySubj = lastEmailSubject ? (/^\s*(re|απ)\s*:/i.test(lastEmailSubject) ? lastEmailSubject : `Re: ${lastEmailSubject}`) : ''
+  const effectiveSubject = subjectTouched ? subject : replySubj
+  const startsNewThread = !!lastEmailSubject && !!effectiveSubject.trim() && normSubj(effectiveSubject) !== normSubj(lastEmailSubject)
+
   const send = async () => {
     const t = text.trim()
     if (!t || sending) return
     if (channel === 'viber' && t.length > VIBER_MAX) return toast.error(`Μέχρι ${VIBER_MAX} χαρακτήρες για Viber`)
     setSending(true)
     try {
-      await api.sendInboxMessage({ ...ref, channel, text: t, subject })
+      await api.sendInboxMessage({ ...ref, channel, text: t, subject: effectiveSubject })
       setText('')
+      setSubject(''); setSubjectTouched(false)
       stickBottom.current = true
       toast.success(channel === 'viber' ? 'Viber εστάλη' : 'Email εστάλη')
       await load()
@@ -174,11 +182,9 @@ export default function CommunicationThread({ leadId, mode = 'lead', active = tr
 
   const msgs = data.messages.filter(m => tab === 'all' || m.channel === tab)
   const hasEmailThread = data.messages.some(m => m.channel === 'email')
-  const lastEmail = [...data.messages].reverse().find(m => m.channel === 'email')
   const canEmail = !!(data.lead && (data.client.email || hasEmailThread))
   const canViber = !!data.client.phone
   const counts = { all: data.messages.length, viber: data.messages.filter(m => m.channel === 'viber').length, email: data.messages.filter(m => m.channel === 'email').length }
-  const replySubject = lastEmail ? (/^\s*(re|απ)\s*:/i.test(lastEmail.subject || '') ? lastEmail.subject : `Re: ${lastEmail.subject || ''}`) : ''
   let lastDay = ''
 
   return (
@@ -246,10 +252,15 @@ export default function CommunicationThread({ leadId, mode = 'lead', active = tr
           {channel === 'viber' && <span className={`ml-auto text-[10px] ${text.length > VIBER_MAX ? 'text-red-600 font-bold' : 'text-gray-400'}`}>{text.length}/{VIBER_MAX}</span>}
         </div>
         {channel === 'email' && (
-          hasEmailThread
-            ? <div className="text-xs text-gray-500 mb-1">Θέμα: <b>{replySubject}</b> <span className="text-gray-400">(στο ίδιο thread)</span></div>
-            : <input value={subject} onChange={e => setSubject(e.target.value)} placeholder="Θέμα"
-                className="w-full border border-gray-200 rounded-lg px-2 py-1 text-sm mb-1.5" />
+          <div className="mb-1.5">
+            <input value={effectiveSubject} onChange={e => { setSubject(e.target.value); setSubjectTouched(true) }} placeholder="Θέμα"
+              className="w-full border border-gray-200 rounded-lg px-2 py-1 text-sm" />
+            {hasEmailThread && (
+              <div className={`text-[11px] mt-0.5 ${startsNewThread ? 'text-amber-600 font-semibold' : 'text-gray-400'}`}>
+                {startsNewThread ? '➕ Θα σταλεί ως ΝΕΟ thread (άλλαξε το θέμα)' : 'Απάντηση στο ίδιο thread — άλλαξε το θέμα για νέο thread'}
+              </div>
+            )}
+          </div>
         )}
         <div className="flex gap-2 items-end">
           <textarea value={text} onChange={e => setText(e.target.value)} rows={2}
