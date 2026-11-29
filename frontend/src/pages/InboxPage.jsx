@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import {
   getInboxConversations, getInboxThread, markInboxRead, sendInboxMessage, getInboxSummary,
-  setupChatwootWebhook, pollInboxNow, createLeadFromUnmatched, getAuth,
+  setupChatwootWebhook, getInboxWebhookUrl, pollInboxNow, createLeadFromUnmatched, getAuth,
 } from '../api'
 import { setInboxSummary, useInbox } from '../inboxStore'
 
@@ -122,6 +122,7 @@ export default function InboxPage() {
           )}
           {isAdmin && <>
             <button onClick={async () => { try { const r = await setupChatwootWebhook(); toast.success(r.already ? 'Το webhook Chatwoot υπάρχει ήδη' : 'Το webhook Chatwoot συνδέθηκε') } catch (e) { toast.error(e.response?.data?.detail || 'Σφάλμα') } }} className="text-xs border rounded px-2 py-1 hover:bg-gray-50">🔗 Σύνδεση Chatwoot</button>
+            <button onClick={async () => { try { const r = await getInboxWebhookUrl(); try { await navigator.clipboard.writeText(r.url) } catch { /* ignore */ } window.prompt('URL για το Chatwoot webhook (αντιγράφηκε — Settings → Integrations → Webhooks → Add new webhook, event: Message created):', r.url) } catch (e) { toast.error(e.response?.data?.detail || 'Σφάλμα') } }} className="text-xs border rounded px-2 py-1 hover:bg-gray-50">📋 URL webhook</button>
             <button onClick={async () => { try { const r = await pollInboxNow(); toast.success(`Gmail: ${r.stored ?? 0} νέα · ${r.skipped || 'ok'}`); loadList(); refreshSummary() } catch (e) { toast.error(e.response?.data?.detail || 'Σφάλμα') } }} className="text-xs border rounded px-2 py-1 hover:bg-gray-50">↻ Έλεγχος Gmail τώρα</button>
           </>}
         </div>

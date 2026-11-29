@@ -387,3 +387,4 @@ export const sendInboxMessage = (leadId, data) => api.post(`/api/cm/inbox/lead/$
 export const setupChatwootWebhook = () => api.post('/api/cm/inbox/setup-chatwoot-webhook').then(r => r.data)
 export const pollInboxNow = () => api.post('/api/cm/inbox/poll-now').then(r => r.data)
 export const createLeadFromUnmatched = (data) => api.post('/api/cm/inbox/unmatched/create-lead', data).then(r => r.data)
+export const getInboxWebhookUrl = () => api.get('/api/cm/inbox/webhook-url').then(r => r.data)

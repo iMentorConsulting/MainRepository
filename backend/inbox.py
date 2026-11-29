@@ -664,6 +664,26 @@ def send_message(lead_id: int, body: SendIn, user: CMUser = Depends(get_current_
 
 # ── admin helpers ─────────────────────────────────────────────────────────────
 
+def _webhook_url() -> str:
+    public = os.getenv("SELF_PUBLIC_BASE_URL", "https://consult.i-mentor.gr").rstrip("/")
+    return f"{public}/api/inbox/chatwoot/{_webhook_secret()}"
+
+
+@router.get("/webhook-url")
+def webhook_url(user: CMUser = Depends(get_current_user)):
+    """The address to paste in Chatwoot → Settings → Integrations → Webhooks (manual setup)."""
+    if not _is_admin(user):
+        raise HTTPException(status_code=403, detail="Μόνο για διαχειριστές")
+    return {"url": _webhook_url(), "events": ["message_created"]}
+
+
+def _short_err(r) -> str:
+    t = r.text or ""
+    if "<html" in t.lower() or "cloudflare" in t.lower():
+        return f"HTTP {r.status_code} (το Chatwoot/Cloudflare δεν απάντησε σωστά)"
+    return f"HTTP {r.status_code}: {t[:160]}"
+
+
 @router.post("/setup-chatwoot-webhook")
 def setup_chatwoot_webhook(user: CMUser = Depends(get_current_user)):
     if not _is_admin(user):
@@ -671,8 +691,7 @@ def setup_chatwoot_webhook(user: CMUser = Depends(get_current_user)):
     base, token, acc, _ = _cw()
     if not token:
         raise HTTPException(status_code=400, detail="Λείπει το CHATWOOT_API_TOKEN")
-    public = os.getenv("SELF_PUBLIC_BASE_URL", "https://consult.i-mentor.gr").rstrip("/")
-    url = f"{public}/api/inbox/chatwoot/{_webhook_secret()}"
+    url = _webhook_url()
     api = f"{base}/api/v1/accounts/{acc}/webhooks"
     h = {"api_access_token": token}
     try:
@@ -684,9 +703,9 @@ def setup_chatwoot_webhook(user: CMUser = Depends(get_current_user)):
                 return {"ok": True, "already": True}
         r = requests.post(api, headers=h, json={"url": url, "subscriptions": ["message_created"]}, timeout=15)
     except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"Chatwoot: {exc}")
+        raise HTTPException(status_code=502, detail=f"Chatwoot: {str(exc)[:160]}")
     if not r.ok:
-        raise HTTPException(status_code=502, detail=f"Chatwoot HTTP {r.status_code}: {r.text[:200]}")
+        raise HTTPException(status_code=502, detail=f"Chatwoot {_short_err(r)} — δοκιμάστε χειροκίνητη ρύθμιση με το κουμπί «URL webhook»")
     return {"ok": True, "already": False}
 
 
