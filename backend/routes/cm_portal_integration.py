@@ -1227,21 +1227,16 @@ def lookup_or_create_business(
 
 
 # ── Agent-facing endpoints ───────────────────────────────────────────────────
-@router.post("/retry-auto-assign")
-def retry_auto_assign(
-    current_user: CMUser = Depends(get_current_user),
-    db: Session = Depends(get_db),
-):
-    """Re-run the assignment rules for every PENDING portal assignment (admin only) and
-    report, per assignment, who it was given to or exactly why it could not be."""
-    if current_user.role != "admin":
-        raise HTTPException(status_code=403, detail="Μόνο για διαχειριστές")
+def retry_pending_auto_assign(db: Session, min_age_seconds: int = 0) -> list:
+    """Run the assignment rules for every PENDING portal assignment and return a per-item
+    report.  `min_age_seconds` skips very fresh ones (the webhook is still handling them)."""
+    from datetime import timedelta as _td
     from routes.cm_lead_assignment import pick_consultant_from_rules
-    pending = (db.query(CMPortalAssignment)
-               .filter(CMPortalAssignment.status == "pending")
-               .order_by(CMPortalAssignment.id).all())
+    q = db.query(CMPortalAssignment).filter(CMPortalAssignment.status == "pending")
+    if min_age_seconds:
+        q = q.filter(CMPortalAssignment.created_at <= datetime.utcnow() - _td(seconds=min_age_seconds))
     results = []
-    for a in pending:
+    for a in q.order_by(CMPortalAssignment.id).all():
         cat = _map_program_category(a.program_title)
         row = {"id": a.id, "case_number": a.case_number, "program": a.program_title, "category": cat}
         try:
@@ -1259,7 +1254,20 @@ def retry_auto_assign(
             row["result"] = "error"
             row["error"] = f"{type(exc).__name__}: {exc}"[:300]
         results.append(row)
-    return {"processed": len(pending), "results": results}
+    return results
+
+
+@router.post("/retry-auto-assign")
+def retry_auto_assign(
+    current_user: CMUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Re-run the assignment rules for every PENDING portal assignment (admin only) and
+    report, per assignment, who it was given to or exactly why it could not be."""
+    if current_user.role != "admin":
+        raise HTTPException(status_code=403, detail="Μόνο για διαχειριστές")
+    results = retry_pending_auto_assign(db)
+    return {"processed": len(results), "results": results}
 
 
 @router.get("/pending")

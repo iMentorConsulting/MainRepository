@@ -1068,6 +1068,23 @@ _scheduler.add_job(_run_lead_reminder_digest, "cron", hour=8, minute=30, id="lea
 _scheduler.add_job(_run_daily_lead_notify, "cron", hour=9, minute=0, id="daily_lead_notify_09")
 _backup_hour = int(os.getenv("BACKUP_SCHEDULE_HOUR", "2"))
 _scheduler.add_job(_scheduled_backup, "cron", hour=_backup_hour, minute=0, id="drive_backup")
+def _run_pending_assignment_retry():
+    """Safety net: any Logistis assignment still pending a couple of minutes after it
+    arrived is run through the assignment rules again (the webhook-time attempt can fail)."""
+    try:
+        from database import SessionLocal as _SL
+        from routes.cm_portal_integration import retry_pending_auto_assign
+        with _SL() as _db:
+            res = retry_pending_auto_assign(_db, min_age_seconds=90)
+        done = [r for r in res if r["result"] == "assigned"]
+        errs = [r for r in res if r["result"] == "error"]
+        if done or errs:
+            print(f"[scheduler] pending-assignment retry: assigned={len(done)} errors={len(errs)} {errs[:2]}")
+    except Exception as e:
+        print(f"[scheduler] pending-assignment retry ERROR: {e}")
+
+_scheduler.add_job(_run_pending_assignment_retry, "interval", minutes=2, id="pending_assign_retry",
+                   max_instances=1, coalesce=True)
 _scheduler.start()
 
 app = FastAPI(
