@@ -112,6 +112,19 @@ _SECTOR_LABEL = {"ΤΟΥΡΙΣΜΟΣ": "ξενοδοχειακή/τουρισμ�
                  "ΕΜΠΟΡΙΟ": "εμπορική", "ΥΠΗΡΕΣΙΕΣ": "υπηρεσίες", "ΕΣΤΙΑΣΗ": "εστίαση", "ΑΓΡΟΤΙΚΑ": "αγροτική"}
 
 
+def _amount_cap(amount: Optional[int]) -> int:
+    """Highest score a lead may reach given its investment size (ΕΣΠΑ/LEADER)."""
+    if amount is None:
+        return 90          # size unknown — can't be a "perfect" lead yet
+    if amount >= 150_000:
+        return 100
+    if amount >= 60_000:
+        return 85
+    if amount >= 30_000:
+        return 65
+    return 50
+
+
 def _amount_points(amount: int) -> int:
     if amount >= 150_000:
         return 20
@@ -168,8 +181,10 @@ def evaluate(lead, has_business_profile: bool = False, klados: Optional[str] = N
         add(6, "μακρά συνομιλία")
 
     # investment size + sector — ΕΣΠΑ / LEADER only
+    cap = 100
     if (lead.program or "").upper() in _BIG_PROGRAMS:
         amount = extract_investment_amount(msgs)
+        cap = _amount_cap(amount)
         if amount is not None:
             pts = _amount_points(amount)
             add(pts, f"επένδυση ~{amount:,}€".replace(",", "."))
@@ -205,8 +220,13 @@ def evaluate(lead, has_business_profile: bool = False, klados: Optional[str] = N
     if nd and nd <= today:
         add(8, "λήξη reminder")
 
-    total = max(0, min(100, sum(p for p, _ in parts)))
-    return total, [f"{'+' if p > 0 else ''}{p} {w}" for p, w in parts]
+    raw = sum(p for p, _ in parts)
+    total = max(0, min(100, raw))
+    reasons = [f"{'+' if p > 0 else ''}{p} {w}" for p, w in parts]
+    if total > cap:
+        total = cap
+        reasons.append(f"όριο {cap} λόγω μεγέθους επένδυσης")
+    return total, reasons
 
 
 def compute_score(lead, has_business_profile: bool = False, today: Optional[date] = None,
