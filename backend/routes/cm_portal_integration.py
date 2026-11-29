@@ -95,7 +95,13 @@ _PROGRAM_CATEGORY_MAP = [
 def _map_program_category(program_title: Optional[str]) -> str:
     if not program_title:
         return "ΕΣΠΑ"
-    upper = program_title.upper()
+    import unicodedata as _ud
+    # accent-insensitive ("Πρόσληψη" must match "ΠΡΟΣΛΗΨ")
+    upper = "".join(c for c in _ud.normalize("NFD", program_title) if _ud.category(c) != "Mn").upper()
+    # Hiring programs ("πρόσληψη/πρόσληψης…") have their own category and assignment rule.
+    # LEADER titles that merely mention hiring stay LEADER.
+    if "ΠΡΟΣΛΗΨ" in upper and "LEADER" not in upper:
+        return "ΔΥΠΑ-ΠΡΟΣΛΗΨΗΣ"
     for keyword, category in _PROGRAM_CATEGORY_MAP:
         if keyword in upper:
             return category

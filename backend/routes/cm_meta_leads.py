@@ -133,7 +133,10 @@ def _clean_phone(p: str) -> Optional[str]:
 
 
 def _detect_program_from_text(text: str) -> Optional[str]:
-    t = text.upper()
+    import unicodedata as _ud
+    t = "".join(c for c in _ud.normalize("NFD", text or "") if _ud.category(c) != "Mn").upper()
+    if "ΠΡΟΣΛΗΨ" in t and "LEADER" not in t:
+        return "ΔΥΠΑ-ΠΡΟΣΛΗΨΗΣ"
     for kw, cat in _PROGRAM_KEYWORDS.items():
         if kw in t:
             return cat
