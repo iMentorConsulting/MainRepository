@@ -61,6 +61,12 @@ def norm_email(value) -> str:
 
 
 _TAX_KEY = re.compile(r"αφμ|afm|a\.f\.m|vat|tax", re.I)
+HUB_MAX = 6          # an identifier shared by more leads than this is a placeholder, not a person
+_FAKE_TAX = {"123456789", "987654321", "012345678"}
+
+
+def _real_tax(d: str) -> bool:
+    return len(d) == 9 and len(set(d)) > 1 and d not in _FAKE_TAX
 
 
 def _tax_ids(extra_fields, case_vat) -> set:
@@ -69,10 +75,10 @@ def _tax_ids(extra_fields, case_vat) -> set:
         for k, v in extra_fields.items():
             if _TAX_KEY.search(str(k)):
                 d = re.sub(r"\D", "", str(v or ""))
-                if len(d) == 9:
+                if _real_tax(d):
                     out.add(d)
     d = re.sub(r"\D", "", str(case_vat or ""))
-    if len(d) == 9:
+    if _real_tax(d):
         out.add(d)
     return out
 
@@ -111,6 +117,13 @@ class LeadIndex:
             for k in ks:
                 self.by_key[k].append(r.id)
         self._group_memo = {}
+        # identifiers shared by too many leads (dummy tax id, staff phone/email…) must not merge unrelated clients
+        self.hub = {k for k, ids in self.by_key.items() if len(set(ids)) > HUB_MAX}
+
+    def shared_with(self, a: int, b: int) -> list:
+        """Human-readable identifiers lead a and b have in common (for display)."""
+        label = {"p": "τηλ", "e": "email", "t": "ΑΦΜ"}
+        return sorted({label[k[0]] for k in self.keys.get(a, set()) & self.keys.get(b, set()) if k not in self.hub})
 
     def _rank(self, ids):
         # open leads first, then newest first
@@ -134,6 +147,8 @@ class LeadIndex:
         while stack:
             cur = stack.pop()
             for k in self.keys.get(cur, ()):
+                if k in self.hub:
+                    continue
                 for other in self.by_key.get(k, ()):
                     if other not in seen:
                         seen.add(other)
@@ -835,7 +850,14 @@ def send_email(db: Session, lead: Lead, text: str, user: str, subject: str = "",
     rows = _thread_rows(db, group or [lead.id], contacts)
     last_in = next((r for r in reversed(rows) if r.direction == "in"), None)
     last_any = rows[-1] if rows else None
-    to = (to or (last_in.contact if last_in else "") or (lead.email or "")).strip()
+    own = norm_email(lead.email)
+    if not to:
+        # reply to the address that wrote, but only if it is the lead's own; otherwise the lead's email
+        if last_in and (not own or norm_email(last_in.contact) == own):
+            to = last_in.contact
+        else:
+            to = lead.email or (last_in.contact if last_in else "")
+    to = (to or "").strip()
     if not to or "@" not in to:
         raise ValueError("Δεν υπάρχει email")
     mailbox = (last_any.mailbox if last_any else "") or mailboxes()[0]

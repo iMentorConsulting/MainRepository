@@ -86,6 +86,8 @@ export default function CommunicationThread({ leadId, mode = 'lead', active = tr
   const [text, setText] = useState('')
   const [subject, setSubject] = useState('')
   const [subjectTouched, setSubjectTouched] = useState(false)
+  const [to, setTo] = useState('')
+  const [toTouched, setToTouched] = useState(false)
   const [sending, setSending] = useState(false)
   const [fresh, setFresh] = useState(() => new Set())
   const suppressAutoRead = useRef(false)     // set after "Mark unread" — stays until the thread is closed/changed
@@ -107,7 +109,7 @@ export default function CommunicationThread({ leadId, mode = 'lead', active = tr
 
   // (re)load when the conversation changes
   useEffect(() => {
-    setData(null); setTab('all'); setText(''); setSubject(''); setSubjectTouched(false); setFresh(new Set())
+    setData(null); setTab('all'); setText(''); setSubject(''); setSubjectTouched(false); setTo(''); setToTouched(false); setFresh(new Set())
     suppressAutoRead.current = false; channelInit.current = false; stickBottom.current = true
     load()
   }, [key, load])
@@ -156,6 +158,10 @@ export default function CommunicationThread({ leadId, mode = 'lead', active = tr
   const normSubj = (v) => { let s = (v || '').trim(); for (;;) { const n = s.replace(/^\s*(re|απ|fwd|fw)\s*:\s*/i, ''); if (n === s) return s.toLowerCase(); s = n } }
   const lastEmailSubject = [...(data?.messages || [])].reverse().find(m => m.channel === 'email')?.subject || ''
   const replySubj = lastEmailSubject ? (/^\s*(re|απ)\s*:/i.test(lastEmailSubject) ? lastEmailSubject : `Re: ${lastEmailSubject}`) : ''
+  const lastInEmail = [...(data?.messages || [])].reverse().find(m => m.channel === 'email' && m.direction === 'in')?.contact || ''
+  const ownEmail = (data?.client?.email || '').trim()
+  const defaultTo = ownEmail && (!lastInEmail || lastInEmail.toLowerCase() !== ownEmail.toLowerCase()) ? ownEmail : (lastInEmail || ownEmail)
+  const effectiveTo = toTouched ? to : defaultTo
   const effectiveSubject = subjectTouched ? subject : replySubj
   const startsNewThread = !!lastEmailSubject && !!effectiveSubject.trim() && normSubj(effectiveSubject) !== normSubj(lastEmailSubject)
 
@@ -165,7 +171,7 @@ export default function CommunicationThread({ leadId, mode = 'lead', active = tr
     if (channel === 'viber' && t.length > VIBER_MAX) return toast.error(`Μέχρι ${VIBER_MAX} χαρακτήρες για Viber`)
     setSending(true)
     try {
-      await api.sendInboxMessage({ ...ref, channel, text: t, subject: effectiveSubject })
+      await api.sendInboxMessage({ ...ref, channel, text: t, subject: effectiveSubject, to: effectiveTo })
       setText('')
       setSubject(''); setSubjectTouched(false)
       stickBottom.current = true
@@ -210,6 +216,14 @@ export default function CommunicationThread({ leadId, mode = 'lead', active = tr
         </div>
       )}
 
+      {mode === 'lead' && data.leads.length > 1 && (
+        <div className="text-[11px] text-gray-500 mb-1.5">
+          Ο πελάτης έχει {data.leads.length} leads (κοινό {Array.from(new Set(data.leads.flatMap(l => l.via || []))).join(' / ') || 'στοιχείο'}):{' '}
+          {data.leads.map((l, i) => (
+            <span key={l.id}>{i > 0 && ' · '}<b className={l.id === leadId ? 'text-blue-700' : ''}>{l.name || '—'}</b> <span className="text-gray-400">({l.service_type || 'Lead'}, {l.status || '—'}{l.via?.length ? `, ${l.via.join('+')}` : ''})</span></span>
+          ))}
+        </div>
+      )}
       <div className="flex items-center gap-1.5 mb-2">
         {[['all', 'Όλα'], ['viber', '📱 Viber'], ['email', '✉️ Email']].map(([id, label]) => (
           <button key={id} onClick={() => setTab(id)}
@@ -252,7 +266,12 @@ export default function CommunicationThread({ leadId, mode = 'lead', active = tr
           {channel === 'viber' && <span className={`ml-auto text-[10px] ${text.length > VIBER_MAX ? 'text-red-600 font-bold' : 'text-gray-400'}`}>{text.length}/{VIBER_MAX}</span>}
         </div>
         {channel === 'email' && (
-          <div className="mb-1.5">
+          <div className="mb-1.5 space-y-1">
+            <div className="flex items-center gap-1.5">
+              <span className="text-xs text-gray-500 w-8">Προς</span>
+              <input value={effectiveTo} onChange={e => { setTo(e.target.value); setToTouched(true) }} placeholder="email παραλήπτη"
+                className="flex-1 border border-gray-200 rounded-lg px-2 py-1 text-sm" />
+            </div>
             <input value={effectiveSubject} onChange={e => { setSubject(e.target.value); setSubjectTouched(true) }} placeholder="Θέμα"
               className="w-full border border-gray-200 rounded-lg px-2 py-1 text-sm" />
             {hasEmailThread && (

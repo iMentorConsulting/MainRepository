@@ -84,8 +84,8 @@ class Base_(unittest.TestCase):
         self.a = Lead(name="Α", phone="697 123 4567", email="Maria@Example.gr", status="CALL", assigned_to="SOFIA")
         self.b = Lead(name="Α2", phone="+30 6971234567", email="", status="DEAL", assigned_to="SOFIA")
         self.c = Lead(name="Γ", phone="6999999999", email="other@x.gr", status="CALL", assigned_to="STELLA",
-                      extra_fields={"ΑΦΜ": "123456789"})
-        self.d = Lead(name="Δ", phone="6988888888", email="", status="ACTIVE", extra_fields={"afm": "123456789"})
+                      extra_fields={"ΑΦΜ": "345678901"})
+        self.d = Lead(name="Δ", phone="6988888888", email="", status="ACTIVE", extra_fields={"afm": "345678901"})
         self.db.add_all([self.a, self.b, self.c, self.d])
         self.db.commit()
 
@@ -279,6 +279,44 @@ class SendTests(Base_):
                                "body": "Ευχαριστώ", "ts_ms": now + 1000, "thread": "TH1"}
         ib.poll_gmail(self.db, "help@i-mentor.gr", svc=g)
         self.assertEqual(self.db.query(InboxMessage).filter_by(external_id="sent1").count(), 1)
+
+
+class GroupSafetyTests(Base_):
+    def test_dummy_tax_id_does_not_merge_clients(self):
+        leads = [Lead(name=f"X{i}", phone=f"69000000{i:02d}", status="CALL", extra_fields={"ΑΦΜ": "123456789"}) for i in range(10)]
+        self.db.add_all(leads)
+        self.db.commit()
+        idx = ib.LeadIndex(self.db)
+        self.assertEqual(idx.group_of(leads[0].id), [leads[0].id])
+
+    def test_hub_identifier_does_not_merge_clients(self):
+        leads = [Lead(name=f"Y{i}", phone=f"69100000{i:02d}", email="shared@x.gr", status="CALL") for i in range(8)]
+        self.db.add_all(leads)
+        self.db.commit()
+        idx = ib.LeadIndex(self.db)
+        self.assertEqual(idx.group_of(leads[0].id), [leads[0].id])
+        self.assertEqual(len(idx.match_email("shared@x.gr")), 8)       # incoming mail still matches
+
+    def test_reply_goes_to_leads_own_email(self):
+        self.a.email = "maria@example.gr"
+        now = int(datetime.utcnow().timestamp() * 1000)
+        g = FakeGmail({"g1": {"from": "Other <other@x.gr>", "to": "help@i-mentor.gr", "subject": "S", "labels": ["INBOX"],
+                              "body": "b", "ts_ms": now, "thread": "T9"}})
+        self.c.email = "other@x.gr"
+        self.db.commit()
+        ib.poll_gmail(self.db, "help@i-mentor.gr", svc=g)                # stored on lead c
+        sent = {}
+
+        class Svc:
+            def users(s): return s
+            def messages(s): return s
+            def send(s, userId, body):
+                sent.update(body)
+                return _Exec({"id": "z", "threadId": "T9"})
+        with mock.patch.object(ib, "gmail_service", return_value=Svc()):
+            ib.send_email(self.db, self.a, "hi", "SOFIA", group=[self.a.id, self.c.id])
+        raw = base64.urlsafe_b64decode(sent["raw"]).decode("utf-8", errors="replace")
+        self.assertIn("To: maria@example.gr", raw)
 
 
 class NewThreadTests(Base_):

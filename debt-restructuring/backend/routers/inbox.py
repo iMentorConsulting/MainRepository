@@ -231,8 +231,12 @@ def thread(lead_id: Optional[int] = None, contact: Optional[str] = None, limit: 
     msgs = q.order_by(InboxMessage.ts.desc(), InboxMessage.id.desc()).limit(min(limit, 2000)).all()[::-1]
     unread = sum(1 for m in msgs if m.direction == "in" and not m.is_read)
     last_in = next((m for m in reversed(msgs) if m.direction == "in"), None)
-    leads = [_lead_brief(l) for l in db.query(Lead).filter(Lead.id.in_(group)).order_by(Lead.id.desc()).all()] \
-        if group else []
+    idx = svc.LeadIndex(db)
+    leads = []
+    for l in (db.query(Lead).filter(Lead.id.in_(group)).order_by(Lead.id.desc()).all() if group else []):
+        b = _lead_brief(l)
+        b["via"] = [] if l.id == lead_id else (idx.shared_with(lead_id, l.id) or ["μέσω άλλου lead"])
+        leads.append(b)
     return {
         "lead": _lead_brief(lead) if lead else None, "leads": leads,
         "client": {"name": (lead.name if lead else (msgs[-1].contact_name if msgs else "")) or contact or "",
@@ -266,6 +270,7 @@ class SendBody(BaseModel):
     channel: str
     text: str
     subject: Optional[str] = ""
+    to: Optional[str] = None
 
 
 @router.post("/send")
@@ -277,7 +282,7 @@ def send(body: SendBody, user: str = Depends(get_current_user), db: Session = De
         elif body.channel == "email":
             if not lead:
                 raise ValueError("Το email απαιτεί lead")
-            row = svc.send_email(db, lead, body.text, user, subject=body.subject or "", group=group,
+            row = svc.send_email(db, lead, body.text, user, subject=body.subject or "", to=(body.to or "").strip() or None, group=group,
                                  contacts=svc.group_contacts(db, group))
         else:
             raise ValueError("Άγνωστο κανάλι")
