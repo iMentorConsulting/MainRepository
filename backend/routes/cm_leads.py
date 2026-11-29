@@ -411,6 +411,7 @@ def lead_to_dict(l: CMLead, include_comments: bool = False, last_comment: dict =
         "ermis_chat_url": l.ermis_chat_url,
         "ermis_status": l.ermis_status,
         "score": l.score,
+        "score_info": l.score_info,
         "score_label": ("hot" if (l.score or 0) >= 60 else "warm" if (l.score or 0) >= 30 else "cold") if l.score is not None else None,
         "do_not_contact": bool(l.do_not_contact),
         "followup_step": l.followup_step or 0,

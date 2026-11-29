@@ -81,6 +81,7 @@ try:
     with engine.connect() as _early:
         for _ddl in (
             "ALTER TABLE cm_leads ADD COLUMN IF NOT EXISTS score INTEGER",
+            "ALTER TABLE cm_leads ADD COLUMN IF NOT EXISTS score_info TEXT",
             "ALTER TABLE cm_leads ADD COLUMN IF NOT EXISTS followup_step INTEGER DEFAULT 0",
             "ALTER TABLE cm_leads ADD COLUMN IF NOT EXISTS followup_last_at TIMESTAMP",
             "ALTER TABLE cm_leads ADD COLUMN IF NOT EXISTS do_not_contact BOOLEAN DEFAULT FALSE",

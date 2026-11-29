@@ -689,6 +689,7 @@ class CMLead(Base):
 
     # Lead scoring (0-100, refreshed by a background job) and automated follow-up sequence
     score = Column(Integer, nullable=True, index=True)
+    score_info = Column(Text, nullable=True)              # human-readable breakdown of the score
     followup_step = Column(Integer, default=0)            # follow-ups already sent (0-3)
     followup_last_at = Column(DateTime, nullable=True)
     do_not_contact = Column(Boolean, default=False)       # client opted out of automated messages

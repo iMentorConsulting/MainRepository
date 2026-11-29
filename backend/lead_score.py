@@ -14,6 +14,114 @@ HOT_MIN = 60
 WARM_MIN = 30
 
 
+import re
+import unicodedata
+
+_BIG_PROGRAMS = {"ΕΣΠΑ", "LEADER"}     # investment-size / sector scoring applies only to these
+_AMOUNT_MIN, _AMOUNT_MAX = 1_000, 20_000_000
+
+
+def _strip(s: str) -> str:
+    return "".join(c for c in unicodedata.normalize("NFD", s or "") if unicodedata.category(c) != "Mn").upper()
+
+
+def client_messages(transcript: Optional[str]) -> list:
+    """Texts the CLIENT wrote (empty when the transcript has no roles)."""
+    if not transcript:
+        return []
+    try:
+        data = json.loads(transcript)
+    except (ValueError, TypeError):
+        return []
+    out = []
+    if isinstance(data, list):
+        for m in data:
+            if isinstance(m, dict) and str(m.get("role", "")).lower() in ("user", "client", "customer", "πελάτης"):
+                out.append(str(m.get("text") or m.get("content") or ""))
+    return out
+
+
+_NUM = r"\d{1,3}(?:[.,]\d{3})+|\d+(?:[.,]\d+)?"
+_RE_MILLION = re.compile(rf"({_NUM})\s*(?:εκατ\w*|εκ\b|million|mil\b|m\b)", re.I)
+_RE_THOUSAND = re.compile(rf"({_NUM})\s*(?:k\b|κ\b|χιλ\w*|χιλιάδες|thousand)", re.I)
+_RE_SEPARATED = re.compile(r"\b(\d{1,3}(?:[.,]\d{3})+)\b")
+_RE_PLAIN_WITH_CCY = re.compile(r"\b(\d{4,8})\s*(?:€|ευρ|euro|eur)", re.I)
+_RE_CCY_PLAIN = re.compile(r"(?:€|ευρ\w*|euro|eur)\s*(\d{4,8})\b", re.I)
+
+
+def _to_float(txt: str) -> Optional[float]:
+    t = txt.strip()
+    if re.fullmatch(r"\d{1,3}(?:[.,]\d{3})+", t):
+        return float(re.sub(r"[.,]", "", t))
+    t = t.replace(",", ".")
+    try:
+        return float(t)
+    except ValueError:
+        return None
+
+
+def extract_investment_amount(messages: list) -> Optional[int]:
+    """Largest euro amount the client mentioned (None when no amount was given)."""
+    best = None
+    for text in messages:
+        t = text.replace("**", "")
+        vals = []
+        for m in _RE_MILLION.finditer(t):
+            v = _to_float(m.group(1))
+            if v is not None:
+                vals.append(v * 1_000_000)
+        for m in _RE_THOUSAND.finditer(t):
+            v = _to_float(m.group(1))
+            if v is not None:
+                vals.append(v * 1_000)
+        for rx in (_RE_SEPARATED, _RE_PLAIN_WITH_CCY, _RE_CCY_PLAIN):
+            for m in rx.finditer(t):
+                v = _to_float(m.group(1))
+                if v is not None:
+                    vals.append(v)
+        for v in vals:
+            if _AMOUNT_MIN <= v <= _AMOUNT_MAX and (best is None or v > best):
+                best = v
+    return int(best) if best is not None else None
+
+
+def sector_of(klados: Optional[str], notes: Optional[str]) -> Optional[str]:
+    """ΕΜΠΟΡΙΟ | ΥΠΗΡΕΣΙΕΣ | ΤΟΥΡΙΣΜΟΣ | ΜΕΤΑΠΟΙΗΣΗ | ΕΣΤΙΑΣΗ | ΑΓΡΟΤΙΚΑ (ΑΑΔΕ κλάδος first, then the form's «Τομέας»)."""
+    k = _strip(klados or "")
+    if k in ("ΕΜΠΟΡΙΟ", "ΥΠΗΡΕΣΙΕΣ", "ΤΟΥΡΙΣΜΟΣ", "ΜΕΤΑΠΟΙΗΣΗ", "ΕΣΤΙΑΣΗ", "ΑΓΡΟΤΙΚΑ"):
+        return k
+    m = re.search(r"\[Τομέας\]:\s*([^\n\[]+)", (notes or ""))
+    if not m:
+        return None
+    t = _strip(m.group(1).replace("_", " "))
+    for key, words in (
+        ("ΤΟΥΡΙΣΜΟΣ", ("ΤΟΥΡΙΣ", "ΞΕΝΟΔΟΧ", "ΚΑΤΑΛΥΜΑ", "ΔΩΜΑΤΙ")),
+        ("ΜΕΤΑΠΟΙΗΣΗ", ("ΜΕΤΑΠΟΙ", "ΒΙΟΜΗΧΑΝ", "ΠΑΡΑΓΩΓ")),
+        ("ΕΣΤΙΑΣΗ", ("ΕΣΤΙΑΣ", "ΕΣΤΙΑΤ", "ΚΑΦΕ")),
+        ("ΑΓΡΟΤΙΚΑ", ("ΑΓΡΟΤ", "ΓΕΩΡΓ", "ΚΤΗΝΟΤΡ")),
+        ("ΕΜΠΟΡΙΟ", ("ΕΜΠΟΡ", "ΛΙΑΝΙΚ", "ΚΑΤΑΣΤΗΜ")),
+        ("ΥΠΗΡΕΣΙΕΣ", ("ΥΠΗΡΕΣΙ",)),
+    ):
+        if any(w in t for w in words):
+            return key
+    return None
+
+
+_SECTOR_POINTS = {"ΤΟΥΡΙΣΜΟΣ": 10, "ΜΕΤΑΠΟΙΗΣΗ": 10, "ΕΜΠΟΡΙΟ": -8, "ΥΠΗΡΕΣΙΕΣ": -8}
+_SECTOR_LABEL = {"ΤΟΥΡΙΣΜΟΣ": "ξενοδοχειακή/τουρισμός", "ΜΕΤΑΠΟΙΗΣΗ": "μεταποίηση",
+                 "ΕΜΠΟΡΙΟ": "εμπορική", "ΥΠΗΡΕΣΙΕΣ": "υπηρεσίες", "ΕΣΤΙΑΣΗ": "εστίαση", "ΑΓΡΟΤΙΚΑ": "αγροτική"}
+
+
+def _amount_points(amount: int) -> int:
+    if amount >= 150_000:
+        return 20
+    if amount >= 60_000:
+        return 14
+    if amount >= 30_000:
+        return -8
+    return -15
+
+
 def count_client_messages(transcript: Optional[str]) -> int:
     """How many messages the CLIENT wrote to ΕΡΜΗΣ (0 when they never replied)."""
     if not transcript:
@@ -30,62 +138,80 @@ def count_client_messages(transcript: Optional[str]) -> int:
     return 0
 
 
-def compute_score(lead, has_business_profile: bool = False, today: Optional[date] = None,
-                  now: Optional[datetime] = None) -> int:
+def evaluate(lead, has_business_profile: bool = False, klados: Optional[str] = None,
+             today: Optional[date] = None, now: Optional[datetime] = None):
+    """Return (score 0-100, [human-readable reasons])."""
     today = today or date.today()
     now = now or datetime.utcnow()
     status = (lead.status or "NEW LEAD").upper()
-    if status in ("CANCEL", "DEAL") or getattr(lead, "do_not_contact", False) and status == "CANCEL":
-        return 0
+    if status in ("CANCEL", "DEAL"):
+        return 0, ["κλειστό lead"]
     if (lead.ermis_status or "") == "ineligible":
-        return 0
+        return 0, ["ανεπιλέξιμος (ΕΡΜΗΣ)"]
 
-    s = 0
-    # ΕΡΜΗΣ engagement — the strongest signal
+    parts = []
+
+    def add(points, why):
+        if points:
+            parts.append((points, why))
+
     est = lead.ermis_status or ""
-    msgs = count_client_messages(lead.ermis_transcript)
+    msgs = client_messages(lead.ermis_transcript)
+    n_msgs = len(msgs) if msgs else count_client_messages(lead.ermis_transcript)
     if est == "eligible":
-        s += 40
+        add(30, "επιλέξιμος στον ΕΡΜΗ")
     elif est == "in_progress":
-        s += 5
-    if msgs >= 1:
-        s += 20
-    if msgs >= 4:
-        s += 10
+        add(5, "ΕΡΜΗΣ σε εξέλιξη")
+    if n_msgs >= 1:
+        add(12, "απάντησε στον ΕΡΜΗ")
+    if n_msgs >= 4:
+        add(6, "μακρά συνομιλία")
 
-    # data quality / ability to reach & qualify
+    # investment size + sector — ΕΣΠΑ / LEADER only
+    if (lead.program or "").upper() in _BIG_PROGRAMS:
+        amount = extract_investment_amount(msgs)
+        if amount is not None:
+            pts = _amount_points(amount)
+            add(pts, f"επένδυση ~{amount:,}€".replace(",", "."))
+        sec = sector_of(klados, lead.notes)
+        if sec in _SECTOR_POINTS:
+            add(_SECTOR_POINTS[sec], _SECTOR_LABEL[sec])
+
     if lead.afm:
-        s += 8
+        add(6, "έχει ΑΦΜ")
     if has_business_profile:
-        s += 7
+        add(5, "προφίλ ΑΑΔΕ")
     if lead.phone:
-        s += 5
+        add(4, "έχει τηλέφωνο")
     else:
-        s -= 10
+        add(-10, "χωρίς τηλέφωνο")
     if not lead.phone and not lead.email:
-        s -= 20
+        add(-20, "χωρίς στοιχεία επικοινωνίας")
 
-    # pipeline status set by consultants
-    s += {"ACTIVE": 20, "HOT": 15, "CALL": 10, "WORKED": 3}.get(status, 0)
+    add({"ACTIVE": 20, "HOT": 15, "CALL": 10, "WORKED": 3}.get(status, 0), f"status {status}")
 
-    # freshness: new leads are worth calling first
     created = lead.created_at or now
     age_days = max(0, (now - created).days)
     if age_days <= 1:
-        s += 10
+        add(10, "πολύ νέο")
     elif age_days <= 3:
-        s += 6
+        add(6, "νέο")
     elif age_days <= 7:
-        s += 2
+        add(2, "πρόσφατο")
     elif age_days > 14:
-        s -= 10
+        add(-10, "παλιό (>14 ημ.)")
 
-    # a reminder that is due/overdue means "call now"
     nd = lead.next_call_date
-    if nd and nd <= today and status not in ("CANCEL", "DEAL"):
-        s += 8
+    if nd and nd <= today:
+        add(8, "λήξη reminder")
 
-    return max(0, min(100, s))
+    total = max(0, min(100, sum(p for p, _ in parts)))
+    return total, [f"{'+' if p > 0 else ''}{p} {w}" for p, w in parts]
+
+
+def compute_score(lead, has_business_profile: bool = False, today: Optional[date] = None,
+                  now: Optional[datetime] = None, klados: Optional[str] = None) -> int:
+    return evaluate(lead, has_business_profile, klados, today, now)[0]
 
 
 def score_label(score: Optional[int]) -> str:
@@ -104,7 +230,7 @@ def recompute_all_scores(session_factory, chunk: int = 500) -> int:
     from models_cases import CMLead, CMBusinessProfile
     changed = 0
     with session_factory() as db:
-        afms = {a for (a,) in db.query(CMBusinessProfile.afm).all() if a}
+        profiles = {a: (k or None) for (a, k) in db.query(CMBusinessProfile.afm, CMBusinessProfile.klados).all() if a}
         last_id = 0
         while True:
             rows = (db.query(CMLead)
@@ -113,11 +239,14 @@ def recompute_all_scores(session_factory, chunk: int = 500) -> int:
             if not rows:
                 break
             for l in rows:
-                new = compute_score(l, has_business_profile=bool(l.afm and l.afm in afms))
-                if new != l.score:
+                has_bp = bool(l.afm and l.afm in profiles)
+                new, reasons = evaluate(l, has_business_profile=has_bp,
+                                        klados=profiles.get(l.afm) if l.afm else None)
+                info = " · ".join(reasons)[:900]
+                if new != l.score or info != (l.score_info or ""):
                     # core UPDATE that leaves updated_at untouched
                     db.execute(update(CMLead).where(CMLead.id == l.id)
-                               .values(score=new, updated_at=CMLead.updated_at))
+                               .values(score=new, score_info=info, updated_at=CMLead.updated_at))
                     changed += 1
             db.commit()
             last_id = rows[-1].id
