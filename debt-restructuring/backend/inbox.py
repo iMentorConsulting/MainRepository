@@ -55,6 +55,14 @@ def last10(phone) -> str:
     return digits[-10:]
 
 
+EMAIL_RE = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)+")
+
+
+def emails_of(value) -> list:
+    """All addresses in a free-text field ('a@x.gr | b@y.gr', 'a@x.gr, b@y.gr' …), lower-cased."""
+    return [m.lower() for m in EMAIL_RE.findall(str(value or ""))]
+
+
 def norm_email(value) -> str:
     addr = parseaddr(str(value or ""))[1] or str(value or "")
     return addr.strip().lower()
@@ -107,8 +115,7 @@ class LeadIndex:
                 k = last10(ph)
                 if k:
                     ks.add(("p", k))
-            e = norm_email(r.email)
-            if e and "@" in e:
+            for e in emails_of(r.email):
                 ks.add(("e", e))
             for t in _tax_ids(r.extra_fields, vats.get(r.linked_case_id)):
                 ks.add(("t", t))
@@ -138,25 +145,16 @@ class LeadIndex:
         return self._rank(self.by_key.get(("e", e), [])) if e else []
 
     def group_of(self, lead_id: int) -> list:
-        """Connected component of leads sharing a phone, email or tax id (transitive, so it is symmetric)."""
+        """The lead plus every lead that DIRECTLY shares a phone, email or tax id with it.
+        Deliberately not transitive: chains of leads (A~B, B~C) must not merge strangers into one thread."""
         if lead_id in self._group_memo:
             return self._group_memo[lead_id]
-        if lead_id not in self.keys:
-            return [lead_id]
-        seen, stack = {lead_id}, [lead_id]
-        while stack:
-            cur = stack.pop()
-            for k in self.keys.get(cur, ()):
-                if k in self.hub:
-                    continue
-                for other in self.by_key.get(k, ()):
-                    if other not in seen:
-                        seen.add(other)
-                        stack.append(other)
-        group = sorted(seen)
-        for i in seen:
-            self._group_memo[i] = group
-        return group
+        group = {lead_id}
+        for k in self.keys.get(lead_id, ()):
+            if k not in self.hub:
+                group.update(self.by_key.get(k, ()))
+        self._group_memo[lead_id] = sorted(group)
+        return self._group_memo[lead_id]
 
 
 _idx_cache = {"at": 0.0, "idx": None}
@@ -850,16 +848,16 @@ def send_email(db: Session, lead: Lead, text: str, user: str, subject: str = "",
     rows = _thread_rows(db, group or [lead.id], contacts)
     last_in = next((r for r in reversed(rows) if r.direction == "in"), None)
     last_any = rows[-1] if rows else None
-    own = norm_email(lead.email)
+    own = emails_of(lead.email)
     if not to:
-        # reply to the address that wrote, but only if it is the lead's own; otherwise the lead's email
-        if last_in and (not own or norm_email(last_in.contact) == own):
+        # reply to the address that wrote, but only if it is the lead's own; otherwise the lead's email(s)
+        if last_in and (not own or norm_email(last_in.contact) in own):
             to = last_in.contact
         else:
-            to = lead.email or (last_in.contact if last_in else "")
+            to = ", ".join(own) or (last_in.contact if last_in else "")
     to = (to or "").strip()
-    if not to or "@" not in to:
-        raise ValueError("Δεν υπάρχει email")
+    if not emails_of(to):
+        raise ValueError("Δεν υπάρχει έγκυρο email")
     mailbox = (last_any.mailbox if last_any else "") or mailboxes()[0]
     thread_id = last_any.conversation_ref if last_any else None
 
@@ -898,7 +896,7 @@ def send_email(db: Session, lead: Lead, text: str, user: str, subject: str = "",
 
     row, created = store_message(
         db, channel="email", direction="out", external_id=sent["id"], mailbox=mailbox, lead_id=lead.id,
-        conversation_ref=sent.get("threadId", thread_id or ""), contact=to.lower(), subject=base_subject,
+        conversation_ref=sent.get("threadId", thread_id or ""), contact=emails_of(to)[0], subject=base_subject,
         text=body, ts=_utcnow(), is_read=True, sent_by=user, rfc_message_id=my_msgid)
     if not created:
         row.sent_by, row.is_read = user, True

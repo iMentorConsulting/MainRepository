@@ -159,8 +159,8 @@ export default function CommunicationThread({ leadId, mode = 'lead', active = tr
   const lastEmailSubject = [...(data?.messages || [])].reverse().find(m => m.channel === 'email')?.subject || ''
   const replySubj = lastEmailSubject ? (/^\s*(re|απ)\s*:/i.test(lastEmailSubject) ? lastEmailSubject : `Re: ${lastEmailSubject}`) : ''
   const lastInEmail = [...(data?.messages || [])].reverse().find(m => m.channel === 'email' && m.direction === 'in')?.contact || ''
-  const ownEmail = (data?.client?.email || '').trim()
-  const defaultTo = ownEmail && (!lastInEmail || lastInEmail.toLowerCase() !== ownEmail.toLowerCase()) ? ownEmail : (lastInEmail || ownEmail)
+  const ownEmail = ((data?.client?.email || '').match(/[^\s,;|<>]+@[^\s,;|<>]+/g) || []).join(', ')
+  const defaultTo = ownEmail && (!lastInEmail || !ownEmail.toLowerCase().split(', ').includes(lastInEmail.toLowerCase())) ? ownEmail : (lastInEmail || ownEmail)
   const effectiveTo = toTouched ? to : defaultTo
   const effectiveSubject = subjectTouched ? subject : replySubj
   const startsNewThread = !!lastEmailSubject && !!effectiveSubject.trim() && normSubj(effectiveSubject) !== normSubj(lastEmailSubject)

@@ -282,6 +282,24 @@ class SendTests(Base_):
 
 
 class GroupSafetyTests(Base_):
+    def test_chain_does_not_merge_strangers(self):
+        x = Lead(name="X", phone="6911111111", email="x@a.gr", status="CALL")
+        y = Lead(name="Y", phone="6911111111", email="y@a.gr", status="CALL")      # shares phone with X
+        z = Lead(name="Z", phone="6922222222", email="y@a.gr", status="CALL")      # shares email with Y only
+        self.db.add_all([x, y, z])
+        self.db.commit()
+        idx = ib.LeadIndex(self.db)
+        self.assertEqual(idx.group_of(x.id), sorted([x.id, y.id]))
+        self.assertEqual(idx.group_of(z.id), sorted([y.id, z.id]))
+
+    def test_multiple_emails_in_one_field(self):
+        m = Lead(name="M", phone="6933333333", email="a@x.gr | b@y.gr", status="CALL")
+        self.db.add(m)
+        self.db.commit()
+        idx = ib.LeadIndex(self.db)
+        self.assertEqual(idx.match_email("B@y.gr"), [m.id])
+        self.assertEqual(idx.match_email("a@x.gr"), [m.id])
+
     def test_dummy_tax_id_does_not_merge_clients(self):
         leads = [Lead(name=f"X{i}", phone=f"69000000{i:02d}", status="CALL", extra_fields={"ΑΦΜ": "123456789"}) for i in range(10)]
         self.db.add_all(leads)

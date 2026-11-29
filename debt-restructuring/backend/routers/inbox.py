@@ -107,16 +107,13 @@ def summary(after_id: Optional[int] = None, user: str = Depends(get_current_user
     unread_by_client = {}
     if unread_by_lead:
         idx = svc.cached_index(db)
-        seen = set()
+        candidates = set()
         for lid_s in unread_by_lead:
-            lid = int(lid_s)
-            if lid in seen:
-                continue
-            group = idx.group_of(lid)
-            seen.update(group)
-            n = sum(unread_by_lead.get(str(g), 0) for g in group)
-            for g in group:
-                unread_by_client[str(g)] = n
+            candidates.update(idx.group_of(int(lid_s)))
+        for m in candidates:
+            n = sum(unread_by_lead.get(str(g), 0) for g in idx.group_of(m))
+            if n:
+                unread_by_client[str(m)] = n
 
     new_q = unread_q
     if after_id is not None:
