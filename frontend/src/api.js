@@ -403,3 +403,9 @@ export const updateAutoRule = (id, data) => api.put(`/api/cm/auto-messages/${id}
 export const deleteAutoRule = (id) => api.delete(`/api/cm/auto-messages/${id}`).then(r => r.data)
 export const getAutoRulePreview = (id) => api.get(`/api/cm/auto-messages/${id}/preview`).then(r => r.data)
 export const testAutoRule = (id, channel) => api.post(`/api/cm/auto-messages/${id}/test`, { channel }).then(r => r.data)
+export const sendInboxImage = (leadId, file, caption) => {
+  const fd = new FormData()
+  fd.append('file', file)
+  fd.append('caption', caption || '')
+  return api.post(`/api/cm/inbox/lead/${leadId}/send-image`, fd, { headers: { 'Content-Type': 'multipart/form-data' } }).then(r => r.data)
+}

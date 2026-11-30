@@ -24,7 +24,7 @@ from email.utils import getaddresses, parseaddr, parsedate_to_datetime
 from typing import Optional
 
 import requests
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from pydantic import BaseModel
 from sqlalchemy import and_, case, func, or_
 from sqlalchemy.orm import Session
@@ -979,6 +979,97 @@ def send_message(lead_id: int, body: SendIn, user: CMUser = Depends(get_current_
         lead.status = "WORKED"
         db.commit()
     return {"ok": True}
+
+
+# ── Send an image on Viber (uploaded to Chatwoot, which delivers it to the client) ──
+
+_IMG_TYPES = {"image/jpeg", "image/jpg", "image/png", "image/gif", "image/webp"}
+_IMG_MAX = 10 * 1024 * 1024
+
+
+def _cw_conversation_for(db: Session, lead: CMLead):
+    """Existing Viber conversation id of this client in Chatwoot (creating contact + conversation if needed)."""
+    base, token, acc, viber_inbox = _cw()
+    if not token:
+        raise HTTPException(status_code=400, detail="Λείπει το CHATWOOT_API_TOKEN")
+    h = {"api_access_token": token, "Content-Type": "application/json"}
+    api = f"{base}/api/v1/accounts/{acc}"
+    last = (db.query(CMInboxMessage).filter(CMInboxMessage.lead_id == lead.id, CMInboxMessage.channel == "viber",
+                                            CMInboxMessage.conv_ref.isnot(None))
+            .order_by(CMInboxMessage.ts.desc()).first())
+    if last and last.conv_ref:
+        return last.conv_ref
+    key = _last10(lead.phone)
+    if len(key) < 10:
+        raise HTTPException(status_code=400, detail="Το lead δεν έχει έγκυρο τηλέφωνο")
+    import comms
+    contact_ids = comms._chatwoot_contact_ids(api, h, lead.phone)
+    contact_id = contact_ids[0] if contact_ids else None
+    if contact_id:
+        r = requests.get(f"{api}/contacts/{contact_id}/conversations", headers=h, timeout=15)
+        if r.ok:
+            body = r.json()
+            for conv in (body if isinstance(body, list) else body.get("payload", [])):
+                if str(conv.get("inbox_id")) == viber_inbox:
+                    return str(conv["id"])
+    if not contact_id:
+        r = requests.post(f"{api}/contacts", headers=h, timeout=15,
+                          json={"name": lead.name or key, "phone_number": f"+30{key}"})
+        if not r.ok:
+            raise HTTPException(status_code=502, detail=f"Chatwoot: δεν δημιουργήθηκε contact (HTTP {r.status_code})")
+        b = r.json()
+        contact_id = b.get("id") or (b.get("payload") or {}).get("contact", {}).get("id") or (b.get("data") or {}).get("id")
+        if not contact_id:
+            ids = comms._chatwoot_contact_ids(api, h, lead.phone)
+            contact_id = ids[0] if ids else None
+    if not contact_id:
+        raise HTTPException(status_code=502, detail="Chatwoot: δεν βρέθηκε contact")
+    r = requests.post(f"{api}/conversations", headers=h, timeout=15,
+                      json={"inbox_id": int(viber_inbox), "contact_id": contact_id, "status": "open"})
+    if not r.ok:
+        raise HTTPException(status_code=502, detail=f"Chatwoot: δεν δημιουργήθηκε συνομιλία (HTTP {r.status_code})")
+    return str(r.json().get("id"))
+
+
+@router.post("/lead/{lead_id}/send-image")
+async def send_image(
+    lead_id: int,
+    file: UploadFile = File(...),
+    caption: str = Form(""),
+    user: CMUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Send an image to the client on Viber by uploading it to the Viber inbox conversation in Chatwoot."""
+    lead = _get_lead_or_403(db, user, lead_id)
+    ctype = (file.content_type or "").lower()
+    if ctype not in _IMG_TYPES:
+        raise HTTPException(status_code=400, detail="Επιτρέπονται μόνο εικόνες JPG, PNG, GIF ή WEBP")
+    data = await file.read()
+    if len(data) > _IMG_MAX:
+        raise HTTPException(status_code=400, detail="Η εικόνα ξεπερνά τα 10 MB")
+    if not data:
+        raise HTTPException(status_code=400, detail="Κενό αρχείο")
+    conv_id = _cw_conversation_for(db, lead)
+    base, token, acc, _ = _cw()
+    url = f"{base}/api/v1/accounts/{acc}/conversations/{conv_id}/messages"
+    try:
+        r = requests.post(url, headers={"api_access_token": token},
+                          data={"content": caption.strip()[:1000], "message_type": "outgoing", "private": "false"},
+                          files={"attachments[]": (file.filename or "image", data, ctype)}, timeout=60)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Chatwoot: {str(exc)[:160]}")
+    if not r.ok:
+        raise HTTPException(status_code=502, detail=f"Chatwoot {_short_err(r)}")
+    msg = r.json()
+    atts = [{"type": a.get("file_type"), "url": a.get("data_url") or a.get("thumb_url")} for a in (msg.get("attachments") or [])]
+    ingest(db, {"channel": "viber", "direction": "out", "external_id": f"cw-{conv_id}-{msg.get('id')}",
+                "conv_ref": str(conv_id), "contact": _digits(lead.phone), "contact_name": lead.name,
+                "text": caption.strip(), "attachments": atts or [{"type": "image", "url": None}],
+                "ts": _utcnow(), "lead_id": lead.id, "is_read": True, "sent_by": user.full_name})
+    if lead.status == "NEW LEAD":
+        lead.status = "WORKED"
+        db.commit()
+    return {"ok": True, "attachments": atts}
 
 
 # ── admin helpers ─────────────────────────────────────────────────────────────

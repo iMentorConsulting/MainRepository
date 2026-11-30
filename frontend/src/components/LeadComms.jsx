@@ -1,9 +1,9 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react'
 import toast from 'react-hot-toast'
-import { getInboxThread, markInboxRead, markInboxUnread, sendInboxMessage, getInboxSummary } from '../api'
+import { getInboxThread, markInboxRead, markInboxUnread, sendInboxMessage, sendInboxImage, getInboxSummary } from '../api'
 import { setInboxSummary, useInbox } from '../inboxStore'
 import { defaultReplySubject } from '../utils/mailSubject'
-import Attachments, { EmojiPalette } from './Attachments'
+import Attachments, { EmojiPalette, useImagePick, ImagePickButton, ImagePreview } from './Attachments'
 
 const fmt = (iso) => {
   try { return new Date(iso).toLocaleString('el-GR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) }
@@ -50,6 +50,7 @@ export default function LeadComms({ leadId, autoOpen = false }) {
   const [subject, setSubject] = useState('')
   const [sending, setSending] = useState(false)
   const [warn, setWarn] = useState('')
+  const pick = useImagePick()
   const subjectTouched = useRef(false)
   const suppressRead = useRef(false)   // after "mark unread" we must not auto-mark it read again
   const boxRef = useRef(null)
@@ -96,10 +97,11 @@ export default function LeadComms({ leadId, autoOpen = false }) {
   const unreadNow = (thread?.messages || []).some(m => m.direction === 'in' && !m.is_read)
 
   const send = async () => {
-    if (!text.trim()) return
+    if (!text.trim() && !(channel === 'viber' && pick.image)) return
     setSending(true)
     try {
-      await sendInboxMessage(leadId, { channel, text: text.trim(), subject: channel === 'email' && subject.trim() ? subject.trim() : undefined })
+      if (channel === 'viber' && pick.image) { await sendInboxImage(leadId, pick.image, text.trim()); pick.clear() }
+      else await sendInboxMessage(leadId, { channel, text: text.trim(), subject: channel === 'email' && subject.trim() ? subject.trim() : undefined })
       setText(''); subjectTouched.current = false
       suppressRead.current = false
       await load(false); refreshSummary()
@@ -157,8 +159,10 @@ export default function LeadComms({ leadId, autoOpen = false }) {
                   <button key={k} disabled={!ok} onClick={() => setChannel(k)} className={`px-3 py-1 rounded-full text-xs border disabled:opacity-40 ${channel === k ? 'bg-violet-100 border-violet-400 text-violet-700' : 'bg-white border-gray-300 text-gray-600'}`}>{l}</button>
                 ))}
                 <EmojiPalette onPick={e => setText(t => t + e)} />
+                {channel === 'viber' && <ImagePickButton pick={pick} />}
                 {channel === 'viber' && <span className="ml-auto text-[11px] text-gray-400">{text.length}/1000</span>}
               </div>
+              {channel === 'viber' && <ImagePreview pick={pick} />}
               {channel === 'email' && (
                 <div className="mb-2">
                   <input value={subject} onChange={e => { subjectTouched.current = true; setSubject(e.target.value) }} placeholder="Θέμα" className="w-full text-sm border rounded-lg px-3 py-1.5" />
@@ -167,10 +171,10 @@ export default function LeadComms({ leadId, autoOpen = false }) {
               )}
               <div className="flex gap-2">
                 <textarea value={text} onChange={e => setText(e.target.value)} rows={3} maxLength={channel === 'viber' ? 1000 : 20000}
-                  onKeyDown={e => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') send() }}
+                  onKeyDown={e => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') send() }} onPaste={channel === 'viber' ? pick.onPaste : undefined}
                   placeholder={channel === 'viber' ? 'Απάντηση Viber… (Ctrl+Enter για αποστολή)' : 'Απάντηση email… (Ctrl+Enter για αποστολή)'}
                   className="flex-1 text-sm border rounded-lg px-3 py-2 resize-none focus:ring-2 focus:ring-violet-400" />
-                <button onClick={send} disabled={sending || !text.trim()} className="self-end px-4 py-2 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-sm font-semibold disabled:opacity-50">{sending ? '…' : 'Αποστολή'}</button>
+                <button onClick={send} disabled={sending || (!text.trim() && !(channel === 'viber' && pick.image))} className="self-end px-4 py-2 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-sm font-semibold disabled:opacity-50">{sending ? '…' : 'Αποστολή'}</button>
               </div>
             </div>
           </>

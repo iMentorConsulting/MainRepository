@@ -48,3 +48,41 @@ export function EmojiPalette({ onPick }) {
     </span>
   )
 }
+
+const OK_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp']
+
+// Image picker for the Viber composer: 📎 button + paste support + preview. Returns helpers.
+export function useImagePick() {
+  const [image, setImage] = useState(null)
+  const [preview, setPreview] = useState(null)
+  const set = (f) => {
+    if (!f) { setImage(null); setPreview(null); return }
+    if (!OK_TYPES.includes(f.type)) { alert('Επιτρέπονται μόνο εικόνες JPG, PNG, GIF ή WEBP'); return }
+    if (f.size > 10 * 1024 * 1024) { alert('Η εικόνα ξεπερνά τα 10 MB'); return }
+    setImage(f); setPreview(URL.createObjectURL(f))
+  }
+  const onPaste = (e) => {
+    const f = [...(e.clipboardData?.files || [])].find(x => x.type.startsWith('image/'))
+    if (f) { e.preventDefault(); set(f) }
+  }
+  return { image, preview, set, clear: () => set(null), onPaste }
+}
+
+export function ImagePickButton({ pick }) {
+  return (
+    <label title="Επισύναψη εικόνας (JPG, PNG, GIF, WEBP · έως 10 MB)" className="px-2 py-1 rounded-full text-xs border bg-white hover:bg-gray-50 cursor-pointer">
+      📎
+      <input type="file" accept="image/jpeg,image/png,image/gif,image/webp" className="hidden" onChange={e => { pick.set(e.target.files?.[0]); e.target.value = '' }} />
+    </label>
+  )
+}
+
+export function ImagePreview({ pick }) {
+  if (!pick.preview) return null
+  return (
+    <div className="mb-2 inline-flex items-center gap-2 border rounded-lg p-1.5 bg-white">
+      <img src={pick.preview} alt="" className="h-16 rounded" />
+      <button type="button" onClick={pick.clear} className="text-xs text-gray-500 hover:text-red-600">✕ Αφαίρεση</button>
+    </div>
+  )
+}
