@@ -314,7 +314,7 @@ def mikropistoseis_cancel_check(lead: CMLead, db: Session) -> bool:
                     from models_cases import CMLeadComment
                     db.add(CMLeadComment(
                         lead_id=lead.id,
-                        author="ΕΡΜΗΣ",
+                        author_name="ΕΡΜΗΣ",
                         content=(
                             f"ΕΡΜΗΣ/LOGISTIS: Η επιχείρηση δεν πληροί τις προϋποθέσεις για "
                             f"«{lead.program}» "

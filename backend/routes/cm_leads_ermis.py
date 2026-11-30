@@ -525,6 +525,21 @@ def _send_ermis_link(db, l: CMLead, channel: str, actor_name: str) -> None:
     log.info("ΕΡΜΗΣ link sent for lead %s via channel=%s", l.id, ch)
 
 
+def _is_new_business_lead(lead: CMLead, payload) -> bool:
+    """Private person / business still being set up («νέα επιχείρηση υπό ίδρυση»): ΑΑΔΕ has no
+    business to match programs against, so an empty matchedPrograms says nothing about eligibility —
+    the ΕΡΜΗΣ conversation decides.  Such leads must NOT be auto-cancelled on business_ready."""
+    import unicodedata
+    t = (lead.notes or "").replace("_", " ")
+    t = "".join(c for c in unicodedata.normalize("NFD", t) if unicodedata.category(c) != "Mn").upper()
+    if "ΥΠΟ ΙΔΡΥΣΗ" in t or "ΝΕΑ ΕΠΙΧΕΙΡΗΣΗ" in t:
+        return True
+    biz = getattr(payload, "business", None)
+    if biz is not None and not biz.get("regdate") and not biz.get("activities"):
+        return True
+    return False
+
+
 def _on_business_ready(db, primary_lead: CMLead, payload, afm: str) -> None:
     """Handle ermis.business_ready: check eligibility and send deferred link or cancel.
 
@@ -550,8 +565,10 @@ def _on_business_ready(db, primary_lead: CMLead, payload, afm: str) -> None:
                 primary_lead.ermis_token = p["token"]
             break
 
+    new_biz = _is_new_business_lead(primary_lead, payload)
+
     if matched_programs is None:
-        if payload.business:
+        if payload.business and not new_biz:
             # LOGISTIS sent ΑΑΔΕ data without matchedPrograms → eligibility not confirmed.
             # If they had found the program eligible they would have included it.
             # Auto-cancel so the lead doesn't get stuck and no email is sent.
@@ -565,14 +582,15 @@ def _on_business_ready(db, primary_lead: CMLead, payload, afm: str) -> None:
             if prev_status and prev_status != "CANCEL":
                 note += f" από κατάσταση '{prev_status}'"
             from models_cases import CMLeadComment
-            db.add(CMLeadComment(lead_id=primary_lead.id, author="ΕΡΜΗΣ", content=note))
+            db.add(CMLeadComment(lead_id=primary_lead.id, author_name="ΕΡΜΗΣ", content=note))
             db.commit()
             log.info("ΕΡΜΗΣ business_ready: lead %s AUTO-CANCELLED — business data arrived, no matchedPrograms",
                      primary_lead.id)
         else:
-            # No business data and no matchedPrograms — just a status ping, wait
+            # No business data / new business being set up: nothing to cancel on — wait for the conversation result
             db.commit()
-            log.info("ΕΡΜΗΣ business_ready: lead %s — no business data yet, waiting", primary_lead.id)
+            log.info("ΕΡΜΗΣ business_ready: lead %s — no matching data yet (new_business=%s), waiting",
+                     primary_lead.id, new_biz)
         return
 
     # matchedPrograms was explicitly sent (empty or non-empty) → eligibility is known
@@ -584,6 +602,10 @@ def _on_business_ready(db, primary_lead: CMLead, payload, afm: str) -> None:
         program_matched = lead_program_canonical in matched_canonicals
     else:
         program_matched = bool(matched)  # no program on lead: OK if anything matched
+
+    if not program_matched and new_biz:
+        log.info("ΕΡΜΗΣ business_ready: lead %s is a new business — empty/mismatched matchedPrograms ignored", primary_lead.id)
+        program_matched = True
 
     if not program_matched:
         # Business not eligible for this lead's program — auto-cancel, no email
@@ -598,7 +620,7 @@ def _on_business_ready(db, primary_lead: CMLead, payload, afm: str) -> None:
         if prev_status and prev_status != "CANCEL":
             note += f" — αυτόματη ακύρωση από κατάσταση '{prev_status}'"
         from models_cases import CMLeadComment
-        db.add(CMLeadComment(lead_id=primary_lead.id, author="ΕΡΜΗΣ", content=note))
+        db.add(CMLeadComment(lead_id=primary_lead.id, author_name="ΕΡΜΗΣ", content=note))
         db.commit()
         log.info("ΕΡΜΗΣ business_ready: lead %s AUTO-CANCELLED — program '%s' not in matchedPrograms %s",
                  primary_lead.id, primary_lead.program, matched_titles)
@@ -1163,13 +1185,27 @@ def ermis_webhook(
                 _note = "ΕΡΜΗΣ/LOGISTIS: Αποτέλεσμα μη επιλεξιμότητας (ineligible)"
                 if prev_status and prev_status != "CANCEL":
                     _note += f" — διόρθωση από προηγούμενη κατάσταση '{prev_status}'"
-                db.add(CMLeadComment(lead_id=lead.id, author="ΕΡΜΗΣ", content=_note))
+                db.add(CMLeadComment(lead_id=lead.id, author_name="ΕΡΜΗΣ", content=_note))
                 log.info("ΕΡΜΗΣ ineligible → lead %s set CANCEL (was %s)", lead.id, prev_status)
             except Exception as _ce:
                 log.warning("ΕΡΜΗΣ ineligible comment failed: %s", _ce)
         elif lead.ermis_status == "eligible" and lead.status in ("NEW LEAD", "CALL"):
             # Nudge a completed-eligible lead up the pipeline if still fresh
             lead.status = "HOT"
+        elif lead.ermis_status == "eligible" and lead.status == "CANCEL":
+            # An earlier automatic cancellation is overturned by a later eligible result —
+            # unless a consultant has touched the lead (any non-ΕΡΜΗΣ comment).
+            from models_cases import CMLeadComment as _CLC
+            from sqlalchemy import or_ as _or
+            human = (db.query(_CLC.id).filter(_CLC.lead_id == lead.id,
+                                              _or(_CLC.author_name.is_(None), _CLC.author_name != "ΕΡΜΗΣ")).first())
+            if not human:
+                lead.status = "HOT"
+                try:
+                    db.add(_CLC(lead_id=lead.id, author_name="ΕΡΜΗΣ",
+                                content="ΕΡΜΗΣ/LOGISTIS: Νεότερο αποτέλεσμα επιλεξιμότητας (eligible) — επαναφορά από ακύρωση"))
+                except Exception:
+                    pass
 
         # Rescue: if the transcript landed on the wrong lead, copy it to a better one.
         # Cases covered:
