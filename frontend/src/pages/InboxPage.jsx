@@ -85,7 +85,7 @@ export default function InboxPage() {
       const t = await getInboxThread(leadId)
       setThread(t)
       if (!quiet) setChannel(t.last_inbound_channel || (t.lead.phone ? 'viber' : 'email'))
-      if (t.messages.some(m => m.direction === 'in' && !m.is_read)) {
+      if (t.in_scope !== false && t.messages.some(m => m.direction === 'in' && !m.is_read)) {
         const r = await markInboxRead(leadId)
         if (r.warnings?.length) setWarn(r.warnings.join(' · '))
         setThread(prev => prev && ({ ...prev, messages: prev.messages.map(m => ({ ...m, is_read: true })) }))

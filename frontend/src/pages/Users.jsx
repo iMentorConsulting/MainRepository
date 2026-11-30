@@ -10,7 +10,7 @@ import {
   XCircleIcon,
 } from '@heroicons/react/24/outline'
 import toast from 'react-hot-toast'
-import { getUsers, createUser, updateUser, deleteUser } from '../api'
+import { getUsers, createUser, updateUser, deleteUser, getDepartments } from '../api'
 
 const ROLES = ['admin', 'agent']
 
@@ -30,6 +30,7 @@ const EMPTY_FORM = {
   email: '',
   phone: '',
   role: 'agent',
+  department: '',
   password: '',
 }
 
@@ -37,6 +38,8 @@ function UserModal({ user, onClose, onSaved }) {
   const isEdit = Boolean(user)
   const [form, setForm] = useState(isEdit ? { ...EMPTY_FORM, ...user, password: '' } : { ...EMPTY_FORM })
   const [saving, setSaving] = useState(false)
+  const [departments, setDepartments] = useState([])
+  useEffect(() => { getDepartments().then(setDepartments).catch(() => {}) }, [])
 
   const f = (key) => ({
     value: form[key],
@@ -99,6 +102,14 @@ function UserModal({ user, onClose, onSaved }) {
                 <option key={r} value={r}>{ROLE_LABELS[r]}</option>
               ))}
             </select>
+          </div>
+          <div>
+            <label className="label">Τμήμα (ορατότητα μηνυμάτων)</label>
+            <select className="input" value={form.department || ''} onChange={e => setForm(p => ({ ...p, department: e.target.value }))}>
+              <option value="">— Κανένα (μόνο τα δικά του leads) —</option>
+              {departments.map(d => <option key={d.key} value={d.key}>{d.name}</option>)}
+            </select>
+            <p className="text-[11px] text-gray-400 mt-1">Βλέπει τα μη διαβασμένα μηνύματα και τις ειδοποιήσεις όλων των leads του τμήματος.</p>
           </div>
           <div>
             <label className="label flex items-center gap-1.5">
@@ -203,7 +214,7 @@ export default function Users() {
             <table className="w-full text-sm">
               <thead className="bg-gray-50 border-b">
                 <tr>
-                  {['Ονοματεπώνυμο', 'Όνομα χρήστη', 'Email', 'Τηλέφωνο', 'Ρόλος', 'Κατάσταση', ''].map(h => (
+                  {['Ονοματεπώνυμο', 'Όνομα χρήστη', 'Email', 'Τηλέφωνο', 'Ρόλος', 'Τμήμα', 'Κατάσταση', ''].map(h => (
                     <th
                       key={h}
                       className="text-left px-4 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wider whitespace-nowrap"
@@ -228,6 +239,9 @@ export default function Users() {
                       <span className={`text-xs px-2.5 py-1 rounded-full font-medium ${ROLE_COLORS[user.role] || 'bg-gray-100 text-gray-600'}`}>
                         {ROLE_LABELS[user.role] || user.role}
                       </span>
+                    </td>
+                    <td className="px-4 py-3 text-gray-600 whitespace-nowrap text-xs">
+                      {user.department === 'mikro' ? 'Μικροπιστώσεις' : user.department === 'espa_leader' ? 'ΕΣΠΑ & LEADER' : (user.department || '—')}
                     </td>
                     <td className="px-4 py-3">
                       <button

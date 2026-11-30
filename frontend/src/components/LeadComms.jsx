@@ -65,7 +65,7 @@ export default function LeadComms({ leadId, autoOpen = false }) {
       const t = await getInboxThread(leadId)
       setThread(t); setError('')
       if (initial) setChannel(t.last_inbound_channel || (t.lead.phone ? 'viber' : 'email'))
-      if (!suppressRead.current && t.messages.some(m => m.direction === 'in' && !m.is_read)) {
+      if (!suppressRead.current && t.in_scope !== false && t.messages.some(m => m.direction === 'in' && !m.is_read)) {
         const r = await markInboxRead(leadId)
         if (r.warnings?.length) setWarn(r.warnings.join(' · '))
         // keep the blue "new" dots visible for a moment so the consultant sees what was new
@@ -146,6 +146,7 @@ export default function LeadComms({ leadId, autoOpen = false }) {
         {loading && <div className="text-xs text-gray-400">Φόρτωση…</div>}
         {error && <div className="text-xs text-red-600 mb-2">{error}</div>}
         {warn && <div className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded p-2 mb-2">{warn}</div>}
+        {thread && thread.in_scope === false && <div className="text-xs text-blue-700 bg-blue-50 border border-blue-200 rounded p-2 mb-2">Lead άλλου τμήματος — τα μηνύματα φαίνονται, αλλά δεν σημαίνονται διαβασμένα αυτόματα.</div>}
         {!error && (
           <>
             <div ref={boxRef} className="space-y-2 max-h-96 overflow-y-auto pr-1">

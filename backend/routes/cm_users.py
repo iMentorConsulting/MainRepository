@@ -15,6 +15,7 @@ class UserCreate(BaseModel):
     email: Optional[str] = None
     phone: Optional[str] = None
     role: Optional[str] = "agent"
+    department: Optional[str] = None
     password: str
 
 
@@ -23,6 +24,7 @@ class UserUpdate(BaseModel):
     email: Optional[str] = None
     phone: Optional[str] = None
     role: Optional[str] = None
+    department: Optional[str] = None
     is_active: Optional[bool] = None
     password: Optional[str] = None
 
@@ -35,9 +37,19 @@ def user_to_dict(u: CMUser) -> dict:
         "email": u.email,
         "phone": u.phone,
         "role": u.role,
+        "department": u.department,
         "is_active": u.is_active,
         "created_at": fmt_dt(u.created_at),
     }
+
+
+@router.get("/departments")
+def list_departments(
+    current_user: CMUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    from departments import get_departments
+    return get_departments(db)
 
 
 @router.get("/")
@@ -64,6 +76,7 @@ def create_user(
         email=req.email,
         phone=req.phone,
         role=req.role,
+        department=(req.department or None),
         password_hash=hash_password(req.password),
     )
     db.add(user)
@@ -90,6 +103,8 @@ def update_user(
         user.phone = req.phone
     if req.role is not None:
         user.role = req.role
+    if req.department is not None:
+        user.department = req.department or None
     if req.is_active is not None:
         user.is_active = req.is_active
     if req.password:

@@ -79,14 +79,31 @@ def _is_admin(u: CMUser) -> bool:
     return (u.role or "") == "admin"
 
 
-def _can_see_lead(u: CMUser, lead: CMLead) -> bool:
-    return _is_admin(u) or lead.assigned_agent_id == u.id
+def _dept_programs(db: Session, u: CMUser) -> list:
+    from departments import dept_programs
+    return dept_programs(db, getattr(u, "department", None))
+
+
+def _scope_condition(db: Session, u: CMUser):
+    """Leads whose unread messages/notifications concern this user: their own assigned leads plus every lead
+    of their department's programs (admins: everything)."""
+    conds = [CMLead.assigned_agent_id == u.id]
+    progs = _dept_programs(db, u)
+    if progs:
+        conds.append(CMLead.program.in_(progs))
+    return or_(*conds)
+
+
+def _in_scope(db: Session, u: CMUser, lead: CMLead) -> bool:
+    if _is_admin(u) or lead.assigned_agent_id == u.id:
+        return True
+    return bool(lead.program) and lead.program in _dept_programs(db, u)
 
 
 def _visible_lead_ids_subq(db: Session, u: CMUser):
     q = db.query(CMLead.id)
     if not _is_admin(u):
-        q = q.filter(CMLead.assigned_agent_id == u.id)
+        q = q.filter(_scope_condition(db, u))
     return q.subquery()
 
 
@@ -802,7 +819,7 @@ def conversations(
     sub = sub.group_by(M.lead_id).subquery()
     qry = (db.query(CMLead, sub.c.last, sub.c.unread).join(sub, sub.c.lid == CMLead.id))
     if not _is_admin(user):
-        qry = qry.filter(CMLead.assigned_agent_id == user.id)
+        qry = qry.filter(_scope_condition(db, user))
     if filter == "unread":
         qry = qry.filter(sub.c.unread > 0)
     if q:
@@ -821,11 +838,11 @@ def conversations(
 
 
 def _get_lead_or_403(db: Session, user: CMUser, lead_id: int) -> CMLead:
+    """Any logged-in user may open a lead's conversation (e.g. a case of the other department);
+    only unread counters / pop-ups / the Inbox list are scoped by department."""
     lead = db.query(CMLead).filter(CMLead.id == lead_id).first()
     if not lead:
         raise HTTPException(status_code=404, detail="Το lead δεν βρέθηκε")
-    if not _can_see_lead(user, lead):
-        raise HTTPException(status_code=403, detail="Δεν έχετε πρόσβαση σε αυτόν τον πελάτη")
     return lead
 
 
@@ -840,6 +857,7 @@ def thread(lead_id: int, user: CMUser = Depends(get_current_user), db: Session =
         "lead": {"id": lead.id, "name": lead.name, "phone": lead.phone, "email": lead.email,
                  "program": lead.program_title or lead.program, "status": lead.status,
                  "assigned_name": lead.assigned_name},
+        "in_scope": _in_scope(db, user, lead),      # False = another department's lead: view only, never auto-marked read
         "client_leads": [{"id": l.id, "program": l.program_title or l.program, "status": l.status,
                           "assigned_name": l.assigned_name, "current": l.id == lead.id} for l in siblings],
         "messages": [_msg_dict(m) for m in msgs],

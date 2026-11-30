@@ -24,6 +24,7 @@ class CMUser(Base):
     role = Column(String(20), default="agent")  # admin, agent
     password_hash = Column(String(200), nullable=False)
     is_active = Column(Boolean, default=True)
+    department = Column(String(40), nullable=True)      # key from departments.py (inbox visibility)
     created_at = Column(DateTime, default=datetime.utcnow)
 
     assigned_cases = relationship("CMCase", back_populates="assigned_agent")

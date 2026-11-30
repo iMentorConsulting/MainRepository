@@ -409,3 +409,4 @@ export const sendInboxImage = (leadId, file, caption) => {
   fd.append('caption', caption || '')
   return api.post(`/api/cm/inbox/lead/${leadId}/send-image`, fd, { headers: { 'Content-Type': 'multipart/form-data' } }).then(r => r.data)
 }
+export const getDepartments = () => api.get('/api/cm/users/departments').then(r => r.data)

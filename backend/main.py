@@ -83,6 +83,7 @@ from database import SessionLocal
 try:
     with engine.connect() as _early:
         for _ddl in (
+            "ALTER TABLE cm_users ADD COLUMN IF NOT EXISTS department VARCHAR(40)",
             "ALTER TABLE cm_leads ADD COLUMN IF NOT EXISTS score INTEGER",
             "ALTER TABLE cm_leads ADD COLUMN IF NOT EXISTS score_info TEXT",
             "ALTER TABLE cm_leads ADD COLUMN IF NOT EXISTS last_inbound_at TIMESTAMP",
@@ -595,6 +596,12 @@ with SessionLocal() as _db:
     if _lead_fixed:
         _db.commit()
         print(f"[migration] Re-categorised {_lead_fixed} leads based on program_title/service_type")
+
+try:
+    from departments import seed_user_departments as _seed_depts
+    _seed_depts(SessionLocal)
+except Exception as _e:
+    print(f"[departments] seed skipped: {_e}")
 
 with SessionLocal() as _db:
     # Heal existing leads whose email has a known domain typo (e.g. yahoo.fr → yahoo.gr)
