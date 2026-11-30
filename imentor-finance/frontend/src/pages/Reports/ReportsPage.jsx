@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { BarChart, Bar, AreaChart, Area, LineChart, Line, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
+import { BarChart, Bar, AreaChart, Area, LineChart, Line, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, Legend, LabelList, ResponsiveContainer } from 'recharts';
 import api from '../../api/client';
 
 function MultiSelectDropdown({ label, options, selected, onChange, getKey, getLabel }) {
@@ -94,8 +94,79 @@ const MONTH_OPTS = [
 ];
 
 const CAT_COLORS = ['#6366f1','#10b981','#f59e0b','#f43f5e','#8b5cf6','#06b6d4'];
+const fmtK = v => v > 0 ? `${(v / 1000).toLocaleString('el-GR', { maximumFractionDigits: 1 })}k` : '';
 
-function TabOverview({ selectedYears, setSelectedYears, selectedMonths, setSelectedMonths, years, monthly, byService, byAgent, byExpCat, summary, monthlyByCategory, dateFrom, setDateFrom, dateTo, setDateTo, serviceTypes }) {
+function TrendChart({ selectedYears, serviceTypes }) {
+  const [catFilter, setCatFilter] = useState([]);
+  const [svcFilter, setSvcFilter] = useState([]);
+  const [trendData, setTrendData] = useState({ data: [], categories: [] });
+  const [showLabels, setShowLabels] = useState(false);
+
+  const catOptions = [...new Set((serviceTypes || []).map(s => s.category).filter(Boolean))].sort()
+    .map(c => ({ value: c, label: c }));
+  const svcOptions = (serviceTypes || []).map(s => ({ value: s.value, label: s.value }));
+
+  useEffect(() => {
+    const chartYear = selectedYears[0] || new Date().getFullYear();
+    const params = new URLSearchParams({ year: chartYear });
+    if (svcFilter.length) {
+      params.set('group_by', 'service_type');
+      params.set('service_types', svcFilter.join(','));
+    }
+    if (catFilter.length) params.set('categories', catFilter.join(','));
+    api.get(`/reports/monthly-by-category?${params}`).then(r => setTrendData(r.data)).catch(() => {});
+  }, [selectedYears, catFilter, svcFilter]);
+
+  return (
+    <div className="card p-6">
+      <div className="flex flex-wrap items-center gap-3 mb-4">
+        <h2 className="section-title" style={{ marginBottom: 0 }}>
+          Μηνιαία Εξέλιξη ανά Κατηγορία {selectedYears[0] || ''}
+        </h2>
+        <div className="flex flex-wrap gap-2 ml-auto items-center">
+          <MultiSelectDropdown label="Κατηγορία" options={catOptions}
+            selected={catFilter} onChange={v => { setCatFilter(v); setSvcFilter([]); }}
+            getKey={o => o.value} getLabel={o => o.label} />
+          <MultiSelectDropdown label="Υπηρεσία" options={svcOptions}
+            selected={svcFilter} onChange={v => { setSvcFilter(v); setCatFilter([]); }}
+            getKey={o => o.value} getLabel={o => o.label} />
+          <label className="flex items-center gap-1.5 text-xs text-slate-500 cursor-pointer select-none">
+            <input type="checkbox" className="w-3.5 h-3.5 rounded"
+              checked={showLabels} onChange={e => setShowLabels(e.target.checked)} />
+            Τιμές
+          </label>
+        </div>
+      </div>
+      {trendData.categories.length > 0 ? (
+        <ResponsiveContainer width="100%" height={300}>
+          <LineChart data={trendData.data} margin={{ top: showLabels ? 22 : 5, right: 10, left: 0, bottom: 0 }}>
+            <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+            <XAxis dataKey="name" tick={{ fontSize: 11, fill: '#94a3b8' }} axisLine={false} tickLine={false} />
+            <YAxis tickFormatter={v => `${Math.round(v / 1000)}k`} tick={{ fontSize: 11, fill: '#94a3b8' }} axisLine={false} tickLine={false} />
+            <Tooltip formatter={(v, name) => [`${v.toLocaleString('el-GR', { minimumFractionDigits: 0 })} €`, name]} />
+            <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 12, paddingTop: 16 }} />
+            {trendData.categories.map((cat, i) => (
+              <Line key={cat} type="monotone" dataKey={cat} name={cat}
+                stroke={CAT_COLORS[i % CAT_COLORS.length]} strokeWidth={2}
+                dot={{ r: 3, fill: CAT_COLORS[i % CAT_COLORS.length], strokeWidth: 0 }}
+                activeDot={{ r: 5 }}>
+                {showLabels && (
+                  <LabelList dataKey={cat} position={i % 2 === 0 ? 'top' : 'bottom'}
+                    formatter={fmtK}
+                    style={{ fontSize: 9, fill: CAT_COLORS[i % CAT_COLORS.length], fontWeight: 600 }} />
+                )}
+              </Line>
+            ))}
+          </LineChart>
+        </ResponsiveContainer>
+      ) : (
+        <div className="h-20 flex items-center justify-center text-slate-400 text-sm">Δεν υπάρχουν δεδομένα</div>
+      )}
+    </div>
+  );
+}
+
+function TabOverview({ selectedYears, setSelectedYears, selectedMonths, setSelectedMonths, years, monthly, byService, byAgent, byExpCat, summary, dateFrom, setDateFrom, dateTo, setDateTo, serviceTypes }) {
   return (
     <>
       <div className="flex flex-wrap gap-2 mb-6">
@@ -165,32 +236,7 @@ function TabOverview({ selectedYears, setSelectedYears, selectedMonths, setSelec
         </ResponsiveContainer>
       </div>
 
-      {monthlyByCategory?.categories?.length > 0 && (
-        <div className="card p-6">
-          <h2 className="section-title">Μηνιαία Εξέλιξη ανά Κατηγορία Υπηρεσίας {selectedYears[0] || ''}</h2>
-          <ResponsiveContainer width="100%" height={280}>
-            <LineChart data={monthlyByCategory.data} margin={{ top: 5, right: 10, left: 0, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
-              <XAxis dataKey="name" tick={{ fontSize: 11, fill: '#94a3b8' }} axisLine={false} tickLine={false} />
-              <YAxis tickFormatter={v => `${Math.round(v/1000)}k`} tick={{ fontSize: 11, fill: '#94a3b8' }} axisLine={false} tickLine={false} />
-              <Tooltip formatter={(v, name) => [`${v.toLocaleString('el-GR', { minimumFractionDigits: 0 })} €`, name]} />
-              <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 12, paddingTop: 16 }} />
-              {monthlyByCategory.categories.map((cat, i) => (
-                <Line
-                  key={cat}
-                  type="monotone"
-                  dataKey={cat}
-                  name={cat}
-                  stroke={CAT_COLORS[i % CAT_COLORS.length]}
-                  strokeWidth={2}
-                  dot={false}
-                  activeDot={{ r: 4 }}
-                />
-              ))}
-            </LineChart>
-          </ResponsiveContainer>
-        </div>
-      )}
+      <TrendChart selectedYears={selectedYears} serviceTypes={serviceTypes} />
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         <div className="card p-6">
@@ -2258,7 +2304,6 @@ export default function ReportsPage() {
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [monthly, setMonthly] = useState([]);
-  const [monthlyByCategory, setMonthlyByCategory] = useState({ data: [], categories: [] });
   const [byService, setByService] = useState([]);
   const [byAgent, setByAgent] = useState([]);
   const [byExpCat, setByExpCat] = useState([]);
@@ -2296,8 +2341,7 @@ export default function ReportsPage() {
       api.get(`/reports/by-agent?${buildQ(q)}`),
       api.get(`/reports/expenses-by-category?${buildQ(q)}`),
       api.get(`/reports/summary?${buildQ(q)}`),
-      api.get(`/reports/monthly-by-category?year=${chartYear}`),
-    ]).then(([m, sv, ag, ec, sm, mbc]) => {
+    ]).then(([m, sv, ag, ec, sm]) => {
       if (m.status === 'fulfilled') {
         const monthData = m.value.data.map(d => ({ ...d, name: d.month_name?.slice(0, 3) || '' }));
         setMonthly(monthData);
@@ -2310,7 +2354,6 @@ export default function ReportsPage() {
       if (ag.status === 'fulfilled') setByAgent(ag.value.data);
       if (ec.status === 'fulfilled') setByExpCat(ec.value.data);
       if (sm.status === 'fulfilled') setSummary(sm.value.data);
-      if (mbc.status === 'fulfilled') setMonthlyByCategory(mbc.value.data);
     });
   }, [selectedYears, selectedMonths, dateFrom, dateTo, activeTab]);
 
@@ -2351,7 +2394,6 @@ export default function ReportsPage() {
           years={years}
           monthly={monthly} byService={byService} byAgent={byAgent}
           byExpCat={byExpCat} summary={summary}
-          monthlyByCategory={monthlyByCategory}
           dateFrom={dateFrom} setDateFrom={setDateFrom}
           dateTo={dateTo} setDateTo={setDateTo}
           serviceTypes={serviceTypes}
