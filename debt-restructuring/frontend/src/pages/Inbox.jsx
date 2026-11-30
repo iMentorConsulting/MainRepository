@@ -113,9 +113,14 @@ export default function Inbox({ currentEmployee }) {
                   <span className="ml-auto text-[10px] text-gray-400 shrink-0">{fmtShort(c.last_ts)}</span>
                   {c.unread > 0 && <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[10px] font-bold flex items-center justify-center">{c.unread}</span>}
                 </div>
-                <div className="flex items-center gap-1 text-xs text-gray-500 mt-0.5">
-                  <span>{c.last_channel === 'viber' ? '📱' : '✉️'}</span>
+                <div className="flex items-center gap-1.5 text-xs text-gray-500 mt-0.5">
+                  <span className={`shrink-0 text-[9px] font-bold uppercase rounded px-1 py-px ${c.last_channel === 'viber' ? 'bg-purple-100 text-purple-700' : 'bg-amber-100 text-amber-700'}`}>
+                    {c.last_channel === 'viber' ? 'Viber' : 'Email'}
+                  </span>
                   <span className="truncate">{c.last_direction === 'out' ? '↩ ' : ''}{c.last_snippet}</span>
+                </div>
+                <div className="text-[10px] text-gray-400 mt-0.5">
+                  {Object.entries(c.by_channel || {}).map(([ch, d]) => `${ch === 'viber' ? 'Viber' : 'Email'}: ${d.count}${d.unread ? ` (${d.unread} νέα)` : ''}`).join(' · ')}
                 </div>
                 {(c.program || c.assigned_to) && (
                   <div className="text-[10px] text-gray-400 mt-0.5">{[c.program, c.status, c.assigned_to].filter(Boolean).join(' · ')}</div>

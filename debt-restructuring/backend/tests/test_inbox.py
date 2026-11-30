@@ -404,6 +404,37 @@ class EndpointTests(Base_):
             self.assertEqual(c.post("/inbox/webhook/chatwoot/", json={}).status_code, 404)
         main.app.dependency_overrides.clear()
 
+    def test_conversation_filter_is_per_channel(self):
+        from fastapi.testclient import TestClient
+        import main
+        from auth_utils import get_current_user
+        from database import get_db
+        t = datetime(2026, 1, 1, 12, 0)
+        self.db.add_all([
+            InboxMessage(lead_id=self.a.id, channel="viber", direction="in", external_id="v1", conversation_ref="5",
+                         contact="6971234567", text="viber text", ts=t, is_read=False),
+            InboxMessage(lead_id=self.a.id, channel="email", direction="in", external_id="e1", mailbox="m@x.gr",
+                         contact="maria@example.gr", subject="S", text="email text", ts=t + timedelta(hours=1), is_read=False),
+            InboxMessage(lead_id=self.c.id, channel="email", direction="in", external_id="e2", mailbox="m@x.gr",
+                         contact="other@x.gr", subject="S", text="only email", ts=t, is_read=True),
+        ])
+        self.db.commit()
+        main.app.dependency_overrides[get_db] = lambda: self.db
+        main.app.dependency_overrides[get_current_user] = lambda: "HARIS"
+        c = TestClient(main.app)
+        try:
+            allr = c.get("/inbox/conversations", params={"filter": "all"}).json()
+            viber = c.get("/inbox/conversations", params={"filter": "viber"}).json()
+            email = c.get("/inbox/conversations", params={"filter": "email"}).json()
+        finally:
+            main.app.dependency_overrides.clear()
+        self.assertEqual(len(allr), 2)
+        self.assertEqual(len(viber), 1)                                  # the email-only client disappears
+        self.assertEqual((viber[0]["last_channel"], viber[0]["last_snippet"], viber[0]["unread"]), ("viber", "viber text", 1))
+        self.assertEqual(len(email), 2)
+        top = next(r for r in email if r["lead_id"] == self.a.id)
+        self.assertEqual((top["last_channel"], top["last_snippet"]), ("email", "email text"))
+
     def test_send_media_endpoint(self):
         from fastapi.testclient import TestClient
         import main

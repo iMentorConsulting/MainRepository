@@ -206,6 +206,7 @@ def conversations(filter: str = "all", q: str = "", user: str = Depends(get_curr
             "phone": l.phone if l else "", "email": l.email if l else "", "program": (l.service_type if l else ""),
             "status": l.status if l else "", "assigned_to": l.assigned_to if l else "",
             "unread": unread_n, "count": count_n, "channels": sorted(g["channels"]),
+            "by_channel": {ch: {"count": d["count"], "unread": d["unread"]} for ch, d in g["by_ch"].items()},
             "last_ts": last.ts.isoformat() + "Z" if last.ts else None, "last_channel": last.channel,
             "last_direction": last.direction, "last_snippet": _snippet(last, 90),
             "lead_count": len(g["members"]), "lead_ids": g["members"],
