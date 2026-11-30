@@ -735,6 +735,8 @@ def _msg_dict(m: CMInboxMessage) -> dict:
 
 def _snippet(m: CMInboxMessage) -> str:
     t = m.text or m.subject or ""
+    if not t and m.attachments:
+        t = "🖼️ Εικόνα" if any((a.get("type") or "").lower() == "image" for a in m.attachments) else "📎 Συνημμένο"
     t = re.sub(r"\s+", " ", t).strip()
     return t[:140]
 

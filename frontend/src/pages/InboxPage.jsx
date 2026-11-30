@@ -7,6 +7,7 @@ import {
 } from '../api'
 import { setInboxSummary, useInbox } from '../inboxStore'
 import { defaultReplySubject } from '../utils/mailSubject'
+import Attachments, { EmojiPalette } from '../components/Attachments'
 
 const fmtTime = (iso) => {
   try {
@@ -40,8 +41,8 @@ function Bubble({ m }) {
     <div className={`flex ${out ? 'justify-end' : 'justify-start'}`}>
       <div className={`max-w-[75%] rounded-2xl px-3 py-1.5 text-sm ${out ? 'bg-violet-500 text-white' : 'bg-white border text-gray-800'}`}>
         <div className={`text-[10px] mb-0.5 ${out ? 'text-violet-100' : 'text-gray-400'}`}>💜 Viber{m.sent_by ? ` · ${m.sent_by}` : ''} · {fmtFull(m.ts)}</div>
-        <div className="whitespace-pre-wrap break-words">{m.text || (m.attachments?.length ? '📎 συνημμένο' : '')}</div>
-        {m.attachments?.map((a, i) => a.url && <a key={i} href={a.url} target="_blank" rel="noreferrer" className={`block text-[11px] underline ${out ? 'text-white' : 'text-blue-600'}`}>📎 {a.type || 'αρχείο'}</a>)}
+        {m.text ? <div className="whitespace-pre-wrap break-words">{m.text}</div> : null}
+        <Attachments items={m.attachments} tone={out ? 'light' : 'dark'} />
       </div>
     </div>
   )
@@ -225,6 +226,7 @@ export default function InboxPage() {
                   {[['viber', '💜 Viber', !!thread?.lead?.phone], ['email', '✉️ Email', !!thread?.lead?.email]].map(([k, l, ok]) => (
                     <button key={k} disabled={!ok} onClick={() => setChannel(k)} className={`px-3 py-1 rounded-full text-xs border disabled:opacity-40 ${channel === k ? 'bg-violet-100 border-violet-400 text-violet-700' : 'bg-white border-gray-300 text-gray-600'}`}>{l}</button>
                   ))}
+                  <EmojiPalette onPick={e => setText(t => t + e)} />
                   {channel === 'viber' && <span className="ml-auto text-[11px] text-gray-400">{text.length}/1000</span>}
                 </div>
                 {channel === 'email' && (

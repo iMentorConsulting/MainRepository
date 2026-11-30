@@ -650,6 +650,8 @@ def list_leads(
             cur = activity.get(m.lead_id)
             if cur is None or (cur["created_at"] or "") < iso:
                 txt = m.text or ""
+                if not txt and m.attachments:
+                    txt = "🖼️ Εικόνα" if any((a.get("type") or "").lower() == "image" for a in m.attachments) else "📎 Συνημμένο"
                 if m.channel == "email" and m.subject:
                     txt = f"{m.subject} — {txt}" if txt else m.subject
                 activity[m.lead_id] = {"kind": m.channel, "direction": m.direction, "text": txt[:400],
