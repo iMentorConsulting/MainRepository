@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { Outlet, NavLink, useNavigate } from 'react-router-dom'
+import { Outlet, NavLink, useNavigate, useLocation } from 'react-router-dom'
 import {
   HomeIcon,
   FolderOpenIcon,
@@ -24,6 +24,7 @@ import {
   CloudArrowUpIcon,
   BellAlertIcon,
   ChatBubbleLeftRightIcon,
+  ChevronDownIcon,
   UserPlusIcon,
   BookOpenIcon,
 } from '@heroicons/react/24/outline'
@@ -34,35 +35,52 @@ import AutoAssignNotification from './AutoAssignNotification'
 import InboxNotifier from './InboxNotifier'
 import { useInbox } from '../inboxStore'
 
-const nav = [
-  { to: '/', label: 'Dashboard', Icon: HomeIcon, exact: true, adminOnly: true },
-  { to: '/inbox', label: 'Εισερχόμενα', Icon: ChatBubbleLeftRightIcon, badge: 'inbox' },
-  { to: '/workview', label: 'Γρήγορη Εργασία', Icon: TableCellsIcon },
-  { to: '/leads', label: 'Leads', Icon: UserPlusIcon },
-  { to: '/leads-stats', label: 'Leads — Στατιστικά', Icon: ChartBarSquareIcon, adminOnly: true },
-  { to: '/cases', label: 'Υποθέσεις', Icon: FolderOpenIcon },
-  { to: '/kanban', label: 'Pipeline', Icon: ViewColumnsIcon },
-  { to: '/analytics', label: 'Αναλυτικά', Icon: ChartBarIcon },
-  { to: '/revenue', label: 'Προβλέψεις Εισπράξεων', Icon: BanknotesIcon, adminOnly: true },
-  { to: '/calendar', label: 'Ημερολόγιο', Icon: CalendarDaysIcon },
-  { to: '/import', label: 'Εισαγωγή Sheet', Icon: ArrowDownTrayIcon, adminOnly: true },
-  { to: '/leads-config', label: 'Leads — Ρυθμίσεις Sheets', Icon: AdjustmentsHorizontalIcon, adminOnly: true },
-  { to: '/webhook-config', label: 'Leads — Webhook Φόρμες', Icon: GlobeAltIcon, adminOnly: true },
-  { to: '/followup', label: 'Leads — Αυτόματο Follow-up', Icon: BellAlertIcon, adminOnly: true },
-  { to: '/auto-messages', label: 'Αυτόματα μηνύματα (κανόνες)', Icon: DocumentTextIcon, adminOnly: true },
-  { to: '/review-cancelled', label: 'Έλεγχος αυτόματων ακυρώσεων', Icon: ExclamationCircleIcon, adminOnly: true },
-  { to: '/worklists', label: 'Εκκρεμείς Εργασίες', Icon: ClipboardDocumentListIcon },
-  { to: '/portal-broadcast', label: 'Πύλη Πελάτη — Αποστολή', Icon: GlobeAltIcon, adminOnly: true },
-  { to: '/portal-documents', label: 'Πύλη Πελάτη — Έγγραφα', Icon: DocumentArrowUpIcon, adminOnly: true },
-  { to: '/pipeline-admin', label: 'Διαχ. Pipeline', Icon: AdjustmentsHorizontalIcon },
-  { to: '/users', label: 'Χρήστες', Icon: UsersIcon, adminOnly: true },
-  { to: '/backup', label: 'Αντίγραφα Ασφαλείας', Icon: CloudArrowUpIcon, adminOnly: true },
-  { to: '/status-notifications', label: 'Ειδοποιήσεις Status', Icon: BellAlertIcon, adminOnly: true },
-  { to: '/meta-ads', label: 'Meta Lead Ads', Icon: GlobeAltIcon, adminOnly: true },
-  { to: '/message-templates', label: 'Πρότυπα Μηνυμάτων', Icon: DocumentTextIcon },
-  { to: '/doc-library', label: 'Βιβλιοθήκη Δικαιολογητικών', Icon: BookOpenIcon },
-  { to: '/service-types-admin', label: 'Τύποι Υπηρεσιών', Icon: AdjustmentsHorizontalIcon, adminOnly: true },
-  { to: '/lead-assignment-rules', label: 'Κανόνες Ανάθεσης', Icon: AdjustmentsHorizontalIcon, adminOnly: true },
+// Sidebar structure: sections (collapsible), then items.  adminOnly items are hidden for consultants.
+const navSections = [
+  { key: 'top', items: [
+    { to: '/', label: 'Dashboard', Icon: HomeIcon, exact: true, adminOnly: true },
+  ] },
+  { key: 'work', title: 'Καθημερινή εργασία', items: [
+    { to: '/inbox', label: 'Εισερχόμενα', Icon: ChatBubbleLeftRightIcon, badge: 'inbox' },
+    { to: '/workview', label: 'Γρήγορη Εργασία', Icon: TableCellsIcon },
+    { to: '/leads', label: 'Leads', Icon: UserPlusIcon },
+    { to: '/cases', label: 'Υποθέσεις', Icon: FolderOpenIcon },
+    { to: '/kanban', label: 'Pipeline', Icon: ViewColumnsIcon },
+    { to: '/worklists', label: 'Εκκρεμείς Εργασίες', Icon: ClipboardDocumentListIcon },
+    { to: '/calendar', label: 'Ημερολόγιο', Icon: CalendarDaysIcon },
+  ] },
+  { key: 'analytics', title: 'Αναλύσεις', items: [
+    { to: '/analytics', label: 'Αναλυτικά', Icon: ChartBarIcon },
+    { to: '/leads-stats', label: 'Leads — Στατιστικά', Icon: ChartBarSquareIcon, adminOnly: true },
+    { to: '/revenue', label: 'Προβλέψεις Εισπράξεων', Icon: BanknotesIcon, adminOnly: true },
+  ] },
+  { key: 'leads', title: 'Leads — Αυτοματισμοί', items: [
+    { to: '/lead-assignment-rules', label: 'Κανόνες Ανάθεσης', Icon: AdjustmentsHorizontalIcon, adminOnly: true },
+    { to: '/auto-messages', label: 'Αυτόματα μηνύματα', Icon: DocumentTextIcon, adminOnly: true },
+    { to: '/followup', label: 'Αυτόματο Follow-up', Icon: BellAlertIcon, adminOnly: true },
+    { to: '/review-cancelled', label: 'Έλεγχος ακυρώσεων', Icon: ExclamationCircleIcon, adminOnly: true },
+  ] },
+  { key: 'sources', title: 'Leads — Πηγές', items: [
+    { to: '/meta-ads', label: 'Meta Lead Ads', Icon: GlobeAltIcon, adminOnly: true },
+    { to: '/webhook-config', label: 'Webhook Φόρμες', Icon: GlobeAltIcon, adminOnly: true },
+    { to: '/import', label: 'Εισαγωγή Sheet', Icon: ArrowDownTrayIcon, adminOnly: true },
+    { to: '/leads-config', label: 'Ρυθμίσεις Sheets', Icon: AdjustmentsHorizontalIcon, adminOnly: true },
+  ] },
+  { key: 'portal', title: 'Πύλη Πελάτη', items: [
+    { to: '/portal-broadcast', label: 'Αποστολή', Icon: GlobeAltIcon, adminOnly: true },
+    { to: '/portal-documents', label: 'Έγγραφα', Icon: DocumentArrowUpIcon, adminOnly: true },
+  ] },
+  { key: 'library', title: 'Πρότυπα & Βιβλιοθήκες', items: [
+    { to: '/message-templates', label: 'Πρότυπα Μηνυμάτων', Icon: DocumentTextIcon },
+    { to: '/doc-library', label: 'Βιβλιοθήκη Δικαιολογητικών', Icon: BookOpenIcon },
+    { to: '/service-types-admin', label: 'Τύποι Υπηρεσιών', Icon: AdjustmentsHorizontalIcon, adminOnly: true },
+    { to: '/pipeline-admin', label: 'Διαχ. Pipeline', Icon: AdjustmentsHorizontalIcon },
+    { to: '/status-notifications', label: 'Ειδοποιήσεις Status', Icon: BellAlertIcon, adminOnly: true },
+  ] },
+  { key: 'admin', title: 'Διαχείριση', items: [
+    { to: '/users', label: 'Χρήστες', Icon: UsersIcon, adminOnly: true },
+    { to: '/backup', label: 'Αντίγραφα Ασφαλείας', Icon: CloudArrowUpIcon, adminOnly: true },
+  ] },
 ]
 
 function ChangePasswordModal({ onClose }) {
@@ -148,7 +166,19 @@ export default function Layout({ auth, onLogout }) {
   const inbox = useInbox()
 
   const isAdmin = auth.user?.role === 'admin'
-  const visibleNav = nav.filter(item => !item.adminOnly || isAdmin)
+  const location = useLocation()
+  const sections = navSections
+    .map(sec => ({ ...sec, items: sec.items.filter(i => !i.adminOnly || isAdmin) }))
+    .filter(sec => sec.items.length > 0)
+  const [collapsed, setCollapsed] = useState(() => {
+    try { return JSON.parse(localStorage.getItem('cm_nav_collapsed') || '{}') } catch { return {} }
+  })
+  const toggleSection = (key) => setCollapsed(c => {
+    const n = { ...c, [key]: !c[key] }
+    try { localStorage.setItem('cm_nav_collapsed', JSON.stringify(n)) } catch { /* ignore */ }
+    return n
+  })
+  const itemActive = (it) => it.exact ? location.pathname === it.to : (location.pathname === it.to || location.pathname.startsWith(it.to + '/'))
   const [payroll, setPayroll] = useState(null)
   useEffect(() => { getMyPayrollTargets().then(setPayroll).catch(() => {}) }, [])
 
@@ -175,26 +205,43 @@ export default function Layout({ auth, onLogout }) {
 
         {/* Navigation */}
         <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
-          {visibleNav.map(({ to, label, Icon, exact, badge }) => (
-            <NavLink
-              key={to}
-              to={to}
-              end={exact}
-              onClick={() => setSidebarOpen(false)}
-              className={({ isActive }) =>
-                `flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors
-                 ${isActive
-                   ? 'bg-white/15 text-white'
-                   : 'text-white/70 hover:bg-white/10 hover:text-white'}`
-              }
-            >
-              <Icon className="w-5 h-5 shrink-0" />
-              {label}
-              {badge === 'inbox' && inbox.unread_total > 0 && (
-                <span className="ml-auto min-w-[20px] text-center text-[11px] font-bold bg-red-500 text-white rounded-full px-1.5 py-0.5">{inbox.unread_total}</span>
-              )}
-            </NavLink>
-          ))}
+          {sections.map(sec => {
+            const hasActive = sec.items.some(itemActive)
+            const open = !sec.title || !collapsed[sec.key] || hasActive
+            const sectionUnread = sec.items.some(i => i.badge === 'inbox') ? inbox.unread_total : 0
+            return (
+              <div key={sec.key} className={sec.title ? 'mt-2' : ''}>
+                {sec.title && (
+                  <button type="button" onClick={() => toggleSection(sec.key)}
+                    className="w-full flex items-center gap-2 px-3 pt-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-white/40 hover:text-white/70">
+                    <span>{sec.title}</span>
+                    {!open && sectionUnread > 0 && <span className="min-w-[16px] text-center text-[10px] font-bold bg-red-500 text-white rounded-full px-1 normal-case">{sectionUnread}</span>}
+                    <ChevronDownIcon className={`w-3 h-3 ml-auto transition-transform ${open ? '' : '-rotate-90'}`} />
+                  </button>
+                )}
+                {open && sec.items.map(({ to, label, Icon, exact, badge }) => (
+                  <NavLink
+                    key={to}
+                    to={to}
+                    end={exact}
+                    onClick={() => setSidebarOpen(false)}
+                    className={({ isActive }) =>
+                      `flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors
+                       ${isActive
+                         ? 'bg-white/15 text-white'
+                         : 'text-white/70 hover:bg-white/10 hover:text-white'}`
+                    }
+                  >
+                    <Icon className="w-5 h-5 shrink-0" />
+                    {label}
+                    {badge === 'inbox' && inbox.unread_total > 0 && (
+                      <span className="ml-auto min-w-[20px] text-center text-[11px] font-bold bg-red-500 text-white rounded-full px-1.5 py-0.5">{inbox.unread_total}</span>
+                    )}
+                  </NavLink>
+                ))}
+              </div>
+            )
+          })}
         </nav>
 
         {/* Payroll target — subtle sidebar widget */}
