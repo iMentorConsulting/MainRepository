@@ -1261,14 +1261,15 @@ export default function Leads() {
   const [data, setData] = useState({ items: [], total: 0, page: 1, page_size: 50 })
   const [options, setOptions] = useState({ statuses: LEAD_STATUSES, agents: [], programs: [], program_titles: [], consultants: [], status_counts: {}, total: 0 })
   const [loading, setLoading] = useState(true)
-  const [filters, setFilters] = useState({ status: '', consultant: [], program: [], program_title: [], q: '', reminder: '', min_score: '', client_of: '', ermis_filter: '', date_from: '', date_to: '' })
+  const [filters, setFilters] = useState(() => ({ status: '', consultant: [], program: [], program_title: [], q: '', reminder: '', min_score: '', client_of: Number(new URLSearchParams(window.location.search).get('open')) || '', ermis_filter: '', date_from: '', date_to: '' }))
   const [sort, setSort] = useState({ sort: 'created_at', direction: 'desc' })
   const [page, setPage] = useState(1)
   const [showNew, setShowNew] = useState(false)
   const [sendLead, setSendLead] = useState(null)
   const [showBulkSend, setShowBulkSend] = useState(false)
   const [onboardBusy, setOnboardBusy] = useState(false)
-  const [expandedId, setExpandedId] = useState(null)
+  const [expandedId, setExpandedId] = useState(() => Number(new URLSearchParams(window.location.search).get('open')) || null)
+  const loadSeq = useRef(0)
   const [searchParams, setSearchParams] = useSearchParams()
   const openParam = searchParams.get('open')
   const [hideCancel, setHideCancel] = useState(true)   // CANCEL hidden by default
@@ -1281,6 +1282,7 @@ export default function Leads() {
   const inbox = useInbox()
 
   const load = useCallback(async () => {
+    const seq = ++loadSeq.current
     setLoading(true)
     try {
       const params = { ...sort, page }
@@ -1290,8 +1292,9 @@ export default function Leads() {
       })
       // Hide CANCEL by default, unless the user explicitly filtered to CANCEL
       if (hideCancel && filters.status !== 'CANCEL' && !filters.client_of) params.exclude_status = 'CANCEL'
-      setData(await getLeads(params))
-    } catch { toast.error('Σφάλμα φόρτωσης leads') } finally { setLoading(false) }
+      const res = await getLeads(params)
+      if (seq === loadSeq.current) setData(res)      // ignore answers of superseded requests
+    } catch { if (seq === loadSeq.current) toast.error('Σφάλμα φόρτωσης leads') } finally { if (seq === loadSeq.current) setLoading(false) }
   }, [filters, sort, page, hideCancel])
   const loadOptions = useCallback(() => { getLeadFilterOptions().then(setOptions).catch(() => {}) }, [])
 

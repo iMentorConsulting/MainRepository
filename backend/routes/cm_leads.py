@@ -578,7 +578,10 @@ def list_leads(
         if _base:
             from inbox import client_conditions
             _conds = client_conditions(_base)
-            query = query.filter(or_(*_conds)) if _conds else query.filter(CMLead.id == client_of)
+            # the opened lead itself is always included, plus every other lead of the same client
+            query = query.filter(or_(CMLead.id == client_of, *_conds)) if _conds else query.filter(CMLead.id == client_of)
+        else:
+            query = query.filter(CMLead.id == client_of)
     if min_score is not None:
         query = query.filter(CMLead.score >= min_score)
     if date_from:
