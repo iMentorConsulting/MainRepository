@@ -133,6 +133,45 @@ router.get('/monthly', async (req, res) => {
   }
 });
 
+// Monthly income broken down by service category (for trend chart)
+router.get('/monthly-by-category', async (req, res) => {
+  try {
+    const year = (req.query.year || '').toString().trim();
+    if (!year) return res.status(400).json({ error: 'Απαιτείται year' });
+
+    const rows = await sequelize.query(`
+      SELECT
+        TO_CHAR(i.sale_date, 'MM') AS month,
+        COALESCE(l.category, 'Άλλα') AS category,
+        SUM(i.amount_collected) AS income
+      FROM income i
+      LEFT JOIN list_items l
+        ON l.list_type = 'ΕΙΔΟΣ_ΥΠΗΡΕΣΙΑΣ' AND l.value = i.service_type
+      WHERE i.sale_date BETWEEN :start AND :end
+        AND i.amount_collected IS NOT NULL
+      GROUP BY month, category
+      ORDER BY month, income DESC
+    `, { replacements: { start: `${year}-01-01`, end: `${year}-12-31` }, type: QueryTypes.SELECT });
+
+    const MONTHS = ['01','02','03','04','05','06','07','08','09','10','11','12'];
+    const MONTH_NAMES = ['Ιαν','Φεβ','Μάρ','Απρ','Μάι','Ιούν','Ιούλ','Αύγ','Σεπ','Οκτ','Νοε','Δεκ'];
+    const categories = [...new Set(rows.map(r => r.category))].sort();
+
+    const data = MONTHS.map((m, i) => {
+      const entry = { month: m, name: MONTH_NAMES[i] };
+      for (const cat of categories) {
+        const row = rows.find(r => r.month === m && r.category === cat);
+        entry[cat] = parseFloat(row?.income || 0);
+      }
+      return entry;
+    });
+
+    res.json({ data, categories });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
 // By service type
 router.get('/by-service', async (req, res) => {
   try {
