@@ -38,6 +38,7 @@ from routes.cm_dypa_hiring import router as cm_dypa_hiring_router
 from routes.cm_webhook import router_public as cm_webhook_public_router, router_admin as cm_webhook_admin_router
 from followup import router_admin as followup_admin_router, router_public as followup_public_router
 from comms import router as comms_router
+from auto_messages import router as auto_messages_router
 from inbox import router as inbox_router, router_public as inbox_public_router
 from routes.cm_meta_leads import router_public as cm_meta_public_router, router_admin as cm_meta_admin_router, router_log as cm_meta_log_router, router_capi as cm_meta_capi_router
 from routes.cm_message_templates import router as cm_message_templates_router
@@ -1100,6 +1101,17 @@ def _run_lead_scoring():
         print(f"[scheduler] lead scoring ERROR: {e}")
 
 
+def _run_auto_messages():
+    try:
+        from database import SessionLocal as _SL
+        from auto_messages import run_auto_messages
+        res = run_auto_messages(_SL)
+        if res.get("sent"):
+            print(f"[scheduler] auto messages sent: {res['sent']}")
+    except Exception as e:
+        print(f"[scheduler] auto messages ERROR: {e}")
+
+
 def _run_inbox_poll():
     try:
         from database import SessionLocal as _SL
@@ -1142,6 +1154,8 @@ import datetime as _dtmod
 _scheduler.add_job(_run_lead_scoring, "interval", minutes=15, id="lead_scoring",
                    max_instances=1, coalesce=True,
                    next_run_time=_dtmod.datetime.now(_athens_tz) + _dtmod.timedelta(seconds=45))
+_scheduler.add_job(_run_auto_messages, "interval", minutes=5, id="auto_messages",
+                   max_instances=1, coalesce=True)
 _scheduler.add_job(_run_inbox_poll, "interval", seconds=60, id="inbox_gmail_poll",
                    max_instances=1, coalesce=True)
 _scheduler.add_job(_run_followups, "interval", minutes=10, id="lead_followups",
@@ -1196,6 +1210,7 @@ app.include_router(cm_webhook_admin_router)
 app.include_router(followup_admin_router)
 app.include_router(followup_public_router)
 app.include_router(comms_router)
+app.include_router(auto_messages_router)
 app.include_router(inbox_router)
 app.include_router(inbox_public_router)
 app.include_router(cm_meta_public_router)

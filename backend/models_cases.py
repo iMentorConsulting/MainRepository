@@ -1032,3 +1032,47 @@ class CMInboxHydration(Base):
     __tablename__ = "cm_inbox_hydration"
     lead_id = Column(Integer, primary_key=True)
     at = Column(DateTime, default=datetime.utcnow)
+
+
+class CMAutoMessageRule(Base):
+    """An automatic message (email and/or Viber) sent a set time after a lead is created."""
+    __tablename__ = "cm_auto_message_rules"
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String(200), nullable=False)
+    enabled = Column(Boolean, default=False)
+    programs = Column(JSON, nullable=True)            # program categories; empty/None = all programs
+    statuses = Column(JSON, nullable=True)            # lead statuses on which the rule may fire (checked at send time)
+    delay_minutes = Column(Integer, default=1440)     # after lead creation
+    channel = Column(String(10), default="email")     # email | viber | both
+    email_subject = Column(String(300))
+    email_html = Column(Text)
+    use_template = Column(Boolean, default=True)      # wrap the HTML in the i-Mentor branded template
+    viber_text = Column(Text)
+    stop_on_reply = Column(Boolean, default=True)     # skip clients who already wrote to us
+    respect_window = Column(Boolean, default=True)    # only inside the follow-up send window (10-19, no Sundays)
+    max_overdue_days = Column(Integer, default=3)     # never send later than delay + this many days
+    daily_cap = Column(Integer, default=100)
+    active_from = Column(DateTime, default=datetime.utcnow)   # only leads created after this moment
+    created_by = Column(String(120))
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class CMAutoMessageLog(Base):
+    """One row per (rule, lead): guarantees a rule fires at most once for a lead."""
+    __tablename__ = "cm_auto_message_log"
+
+    id = Column(Integer, primary_key=True, index=True)
+    rule_id = Column(Integer, ForeignKey("cm_auto_message_rules.id", ondelete="CASCADE"), nullable=False, index=True)
+    lead_id = Column(Integer, ForeignKey("cm_leads.id", ondelete="CASCADE"), nullable=False, index=True)
+    attempts = Column(Integer, default=0)
+    done = Column(Boolean, default=False)
+    sent_email = Column(Boolean, default=False)
+    sent_viber = Column(Boolean, default=False)
+    status = Column(String(20))                       # sent | partial | failed
+    error = Column(Text, nullable=True)
+    sent_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    __table_args__ = (UniqueConstraint("rule_id", "lead_id", name="uq_automsg_rule_lead"),)

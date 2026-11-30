@@ -395,3 +395,11 @@ export const getInboxBacklogStatus = () => api.get('/api/cm/inbox/backlog/status
 // Review of auto-cancelled leads
 export const getReviewCancelled = (days = 90) => api.get('/api/cm/leads/review-cancelled', { params: { days } }).then(r => r.data)
 export const restoreCancelledLeads = (lead_ids, status) => api.post('/api/cm/leads/review-cancelled/restore', { lead_ids, status }).then(r => r.data)
+
+// Automatic message rules (email HTML / Viber after lead creation)
+export const getAutoRules = () => api.get('/api/cm/auto-messages').then(r => r.data)
+export const createAutoRule = (data) => api.post('/api/cm/auto-messages', data).then(r => r.data)
+export const updateAutoRule = (id, data) => api.put(`/api/cm/auto-messages/${id}`, data).then(r => r.data)
+export const deleteAutoRule = (id) => api.delete(`/api/cm/auto-messages/${id}`).then(r => r.data)
+export const getAutoRulePreview = (id) => api.get(`/api/cm/auto-messages/${id}/preview`).then(r => r.data)
+export const testAutoRule = (id, channel) => api.post(`/api/cm/auto-messages/${id}/test`, { channel }).then(r => r.data)
