@@ -958,6 +958,83 @@ def report_employee_performance(
 
 # ── CRUD ────────────────────────────────────────────────────────────────────
 
+# ── Review of auto-cancelled leads (admin) ───────────────────────────────────
+
+def _is_new_business_text(notes: Optional[str]) -> bool:
+    import unicodedata
+    t = (notes or "").replace("_", " ")
+    t = "".join(c for c in unicodedata.normalize("NFD", t) if unicodedata.category(c) != "Mn").upper()
+    return "ΥΠΟ ΙΔΡΥΣΗ" in t or "ΝΕΑ ΕΠΙΧΕΙΡΗΣΗ" in t
+
+
+@router.get("/review-cancelled")
+def review_cancelled(
+    days: int = 90,
+    current_user: CMUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """CANCEL leads that no consultant touched and that look suspicious: LOGISTIS opened a case for
+    them, they are a new business being set up, or ΕΡΜΗΣ marked them ineligible automatically."""
+    if current_user.role != "admin":
+        raise HTTPException(status_code=403, detail="Μόνο για διαχειριστές")
+    from datetime import timedelta
+    since = datetime.utcnow() - timedelta(days=max(1, min(days, 365)))
+    human = (db.query(CMLeadComment.id)
+             .filter(CMLeadComment.lead_id == CMLead.id,
+                     or_(CMLeadComment.author_name.is_(None), CMLeadComment.author_name != "ΕΡΜΗΣ"))
+             .exists())
+    rows = (db.query(CMLead)
+            .filter(CMLead.status == "CANCEL", CMLead.created_at >= since, ~human,
+                    or_(CMLead.portal_case_number.isnot(None), CMLead.ermis_status == "ineligible"))
+            .order_by(CMLead.created_at.desc()).limit(400).all())
+    out = []
+    for l in rows:
+        reasons = []
+        if l.portal_case_number is not None:
+            reasons.append(f"Υπόθεση LOGISTIS #{l.portal_case_number}")
+        if _is_new_business_text(l.notes):
+            reasons.append("Νέα επιχείρηση / υπό ίδρυση")
+        if l.ermis_status == "ineligible":
+            reasons.append("ΕΡΜΗΣ: ineligible")
+        strong = l.portal_case_number is not None or _is_new_business_text(l.notes)
+        out.append({
+            "id": l.id, "name": l.name, "afm": l.afm, "phone": l.phone,
+            "program": l.program_title or l.program, "assigned_name": l.assigned_name,
+            "ermis_status": l.ermis_status, "source": l.source,
+            "created_at": l.created_at.isoformat() + "Z" if l.created_at else None,
+            "reasons": reasons, "priority": "high" if strong else "normal",
+        })
+    out.sort(key=lambda r: (r["priority"] != "high", ""))   # strong suspicions first (stable)
+    return {"days": days, "total": len(out), "items": out}
+
+
+class RestoreIn(BaseModel):
+    lead_ids: List[int]
+    status: str = "NEW LEAD"      # NEW LEAD | HOT
+
+
+@router.post("/review-cancelled/restore")
+def restore_cancelled(
+    body: RestoreIn,
+    current_user: CMUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    if current_user.role != "admin":
+        raise HTTPException(status_code=403, detail="Μόνο για διαχειριστές")
+    if body.status not in ("NEW LEAD", "HOT"):
+        raise HTTPException(status_code=400, detail="Μη έγκυρο status")
+    leads = db.query(CMLead).filter(CMLead.id.in_(body.lead_ids), CMLead.status == "CANCEL").all()
+    for l in leads:
+        l.status = body.status
+        if not l.next_call_date:
+            l.next_call_date = date.today()
+        db.add(CMLeadComment(lead_id=l.id, author_name=current_user.full_name,
+                             content=f"Επαναφορά από ακύρωση σε {body.status} (έλεγχος αυτόματων ακυρώσεων)."))
+    db.commit()
+    log.info("[review-cancelled] %s restored %d leads → %s", current_user.full_name, len(leads), body.status)
+    return {"restored": len(leads)}
+
+
 @router.get("/{lead_id}")
 def get_lead(
     lead_id: int,

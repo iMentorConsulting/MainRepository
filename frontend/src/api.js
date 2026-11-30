@@ -391,3 +391,7 @@ export const getInboxWebhookUrl = () => api.get('/api/cm/inbox/webhook-url').the
 export const markInboxUnread = (leadId) => api.post(`/api/cm/inbox/lead/${leadId}/unread`).then(r => r.data)
 export const startInboxBacklog = (dry_run) => api.post('/api/cm/inbox/backlog/start', { dry_run }).then(r => r.data)
 export const getInboxBacklogStatus = () => api.get('/api/cm/inbox/backlog/status').then(r => r.data)
+
+// Review of auto-cancelled leads
+export const getReviewCancelled = (days = 90) => api.get('/api/cm/leads/review-cancelled', { params: { days } }).then(r => r.data)
+export const restoreCancelledLeads = (lead_ids, status) => api.post('/api/cm/leads/review-cancelled/restore', { lead_ids, status }).then(r => r.data)

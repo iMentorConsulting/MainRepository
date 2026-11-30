@@ -49,6 +49,7 @@ const nav = [
   { to: '/leads-config', label: 'Leads — Ρυθμίσεις Sheets', Icon: AdjustmentsHorizontalIcon, adminOnly: true },
   { to: '/webhook-config', label: 'Leads — Webhook Φόρμες', Icon: GlobeAltIcon, adminOnly: true },
   { to: '/followup', label: 'Leads — Αυτόματο Follow-up', Icon: BellAlertIcon, adminOnly: true },
+  { to: '/review-cancelled', label: 'Έλεγχος αυτόματων ακυρώσεων', Icon: ExclamationCircleIcon, adminOnly: true },
   { to: '/worklists', label: 'Εκκρεμείς Εργασίες', Icon: ClipboardDocumentListIcon },
   { to: '/portal-broadcast', label: 'Πύλη Πελάτη — Αποστολή', Icon: GlobeAltIcon, adminOnly: true },
   { to: '/portal-documents', label: 'Πύλη Πελάτη — Έγγραφα', Icon: DocumentArrowUpIcon, adminOnly: true },
