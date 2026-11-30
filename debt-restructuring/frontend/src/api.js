@@ -213,6 +213,13 @@ export const getInboxThread = (ref) => api.get('/inbox/thread', { params: ref })
 export const markInboxRead = (ref) => api.post('/inbox/read', ref)
 export const markInboxUnread = (ref) => api.post('/inbox/unread', ref)
 export const sendInboxMessage = (data) => api.post('/inbox/send', data)
+export const sendInboxMedia = (leadId, file, text = '') => {
+  const fd = new FormData()
+  fd.append('lead_id', leadId)
+  fd.append('text', text)
+  fd.append('file', file)
+  return api.post('/inbox/send-media', fd, { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 90000 })
+}
 export const getInboxClientLeads = (leadId) => api.get(`/inbox/client-leads/${leadId}`)
 export const getInboxStatus = () => api.get('/inbox/status')
 export const startInboxBackfill = () => api.post('/inbox/backfill')

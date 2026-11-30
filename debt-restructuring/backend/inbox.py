@@ -240,7 +240,7 @@ def _cw(method: str, path: str, **kw):
     cfg = cw_config()
     if not cfg:
         raise RuntimeError("Chatwoot env vars not set")
-    hdrs = {"api_access_token": cfg["token"], "Content-Type": "application/json"}
+    hdrs = {"api_access_token": cfg["token"]}      # requests sets the content type (json / multipart)
     return requests.request(method, f"{cfg['url']}/api/v1/accounts/{cfg['account']}{path}",
                             headers=hdrs, timeout=kw.pop("timeout", 15), **kw)
 
@@ -285,12 +285,23 @@ def cw_conversation_for_contact(contact_id):
     return None
 
 
-def cw_post_message(conv_id, text: str):
-    r = _cw("POST", f"/conversations/{conv_id}/messages",
-            json={"content": text, "message_type": "outgoing", "private": False})
+def cw_post_message(conv_id, text: str, file=None, reply_to=None) -> dict:
+    """Post an outgoing message (optionally with ONE attachment and/or as a reply). Returns Chatwoot's message JSON.
+    file = (filename, bytes, mimetype)."""
+    if file:
+        data = {"content": text or "", "message_type": "outgoing", "private": "false"}
+        if reply_to:
+            data["content_attributes[in_reply_to]"] = str(reply_to)
+        r = _cw("POST", f"/conversations/{conv_id}/messages", data=data,
+                files=[("attachments[]", file)], timeout=60)
+    else:
+        body = {"content": text, "message_type": "outgoing", "private": False}
+        if reply_to:
+            body["content_attributes"] = {"in_reply_to": reply_to}
+        r = _cw("POST", f"/conversations/{conv_id}/messages", json=body)
     if r.status_code not in (200, 201):
         raise RuntimeError(f"Chatwoot HTTP {r.status_code}: {r.text[:200]}")
-    return r.json().get("id")
+    return r.json()
 
 
 def cw_mark_seen(conv_id) -> bool:
@@ -784,9 +795,11 @@ def _after_reply(db: Session, lead: Lead, channel: str, text: str, user: str):
     lead.updated_at = _utcnow()
 
 
-def send_viber(db: Session, lead: Lead, text: str, user: str, contact_phone: str = None, name: str = None) -> InboxMessage:
+def send_viber(db: Session, lead: Lead, text: str, user: str, contact_phone: str = None, name: str = None,
+               file=None, reply_to=None) -> InboxMessage:
+    """text and/or one attachment; reply_to = Chatwoot message id (used for quick reactions)."""
     text = (text or "").strip()
-    if not text:
+    if not text and not file:
         raise ValueError("Κενό μήνυμα")
     if len(text) > VIBER_MAX_CHARS:
         raise ValueError(f"Το μήνυμα Viber ξεπερνά τους {VIBER_MAX_CHARS} χαρακτήρες")
@@ -808,20 +821,22 @@ def send_viber(db: Session, lead: Lead, text: str, user: str, contact_phone: str
         conv_id = cw_conversation_for_contact(contact_id)
         if not conv_id:
             raise RuntimeError("Αδυναμία δημιουργίας συνομιλίας στο Chatwoot")
-    msg_id = cw_post_message(conv_id, text)
+    sent = cw_post_message(conv_id, text, file=file, reply_to=reply_to)
+    msg_id = sent.get("id")
 
     row, created = store_message(
         db, channel="viber", direction="out", external_id=msg_id, lead_id=lead.id if lead else None,
         conversation_ref=conv_id, contact=last10(phone), contact_name=(lead.name if lead else name) or "",
-        text=text, ts=_utcnow(), is_read=True, sent_by=user)
+        text=text, attachments=_attachments_of({"attachments": sent.get("attachments")}),
+        ts=_utcnow(), is_read=True, sent_by=user)
     if not created:                         # the webhook copy won the race — just attribute it
         row.sent_by, row.is_read = user, True
         if lead and not row.lead_id:
             row.lead_id = lead.id
     if lead:
         db.add(ViberMessage(lead_id=lead.id, consultant=(lead.assigned_to or "").strip().upper(),
-                            message=text, success=True, error=""))
-        _after_reply(db, lead, "viber", text, user)
+                            message=text or "[εικόνα]", success=True, error=""))
+        _after_reply(db, lead, "viber", text or "[εικόνα]", user)
     db.commit()
     return row
 
@@ -910,7 +925,7 @@ def send_email(db: Session, lead: Lead, text: str, user: str, subject: str = "",
 
 def message_dict(m: InboxMessage) -> dict:
     return {
-        "id": m.id, "lead_id": m.lead_id, "channel": m.channel, "direction": m.direction,
+        "id": m.id, "external_id": m.external_id, "lead_id": m.lead_id, "channel": m.channel, "direction": m.direction,
         "conversation_ref": m.conversation_ref, "contact": m.contact, "contact_name": m.contact_name,
         "subject": m.subject, "text": m.text, "attachments": m.attachments or [],
         "ts": (m.ts.isoformat() + "Z") if m.ts else None, "is_read": bool(m.is_read),

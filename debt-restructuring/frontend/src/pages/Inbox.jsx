@@ -130,7 +130,7 @@ export default function Inbox({ currentEmployee }) {
           {!selLead
             ? <div className="m-auto text-gray-400 text-sm">Επίλεξε μια συνομιλία</div>
             : <CommunicationThread
-                leadId={selLead} mode="inbox" currentEmployee={currentEmployee}
+                leadId={selLead} mode="inbox" initialTab={filter === 'viber' || filter === 'email' ? filter : 'all'} currentEmployee={currentEmployee}
                 onMarkedUnread={closeConversation}
                 onOpenLead={(id) => navigate(`/leads?client=${id}&open=${id}&section=communication`)} />}
         </div>

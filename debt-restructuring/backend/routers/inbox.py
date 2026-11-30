@@ -5,7 +5,7 @@ import threading
 from datetime import datetime
 from typing import Optional
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Request
+from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, Request, UploadFile
 from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -158,11 +158,14 @@ def conversations(filter: str = "all", q: str = "", user: str = Depends(get_curr
         g = groups.get(key)
         if g is None:
             g = groups[key] = {"key": key, "members": members, "last": r, "unread": 0, "channels": set(),
-                               "count": 0, "lead_with_latest": r.lead_id}
+                               "count": 0, "lead_with_latest": r.lead_id, "by_ch": {}}
         g["count"] += 1
         g["channels"].add(r.channel)
+        ch = g["by_ch"].setdefault(r.channel, {"last": r, "unread": 0, "count": 0})   # rows come newest first
+        ch["count"] += 1
         if r.direction == "in" and not r.is_read:
             g["unread"] += 1
+            ch["unread"] += 1
 
     # search
     if q.strip():
@@ -192,12 +195,17 @@ def conversations(filter: str = "all", q: str = "", user: str = Depends(get_curr
         if is_no_lead:
             continue
         l = leads.get(g["lead_with_latest"])
+        if filter in ("viber", "email"):          # show that channel's own last message / unread / time
+            chd = g["by_ch"][filter]
+            last, unread_n, count_n = chd["last"], chd["unread"], chd["count"]
+        else:
+            last, unread_n, count_n = g["last"], g["unread"], g["count"]
         out.append({
             "key": f"{g['key'][0]}:{g['key'][1]}", "lead_id": l.id if l else None, "contact": last.contact,
             "no_lead": is_no_lead, "name": (l.name if l else "") or last.contact_name or last.contact,
             "phone": l.phone if l else "", "email": l.email if l else "", "program": (l.service_type if l else ""),
             "status": l.status if l else "", "assigned_to": l.assigned_to if l else "",
-            "unread": g["unread"], "count": g["count"], "channels": sorted(g["channels"]),
+            "unread": unread_n, "count": count_n, "channels": sorted(g["channels"]),
             "last_ts": last.ts.isoformat() + "Z" if last.ts else None, "last_channel": last.channel,
             "last_direction": last.direction, "last_snippet": _snippet(last, 90),
             "lead_count": len(g["members"]), "lead_ids": g["members"],
@@ -268,6 +276,7 @@ class SendBody(BaseModel):
     text: str
     subject: Optional[str] = ""
     to: Optional[str] = None
+    reply_to: Optional[str] = None      # external id of the message a quick reaction answers
 
 
 @router.post("/send")
@@ -275,7 +284,8 @@ def send(body: SendBody, user: str = Depends(get_current_user), db: Session = De
     lead, group, q = _resolve(db, user, body.lead_id, body.contact)
     try:
         if body.channel == "viber":
-            row = svc.send_viber(db, lead, body.text, user, contact_phone=None if lead else body.contact)
+            row = svc.send_viber(db, lead, body.text, user, contact_phone=None if lead else body.contact,
+                                 reply_to=body.reply_to)
         elif body.channel == "email":
             if not lead:
                 raise ValueError("Το email απαιτεί lead")
@@ -290,6 +300,33 @@ def send(body: SendBody, user: str = Depends(get_current_user), db: Session = De
         db.rollback()
         raise HTTPException(status_code=502, detail=f"{'Viber' if body.channel == 'viber' else 'Email'}: {e}")
     # Replying means the conversation has been handled
+    svc.mark_read(db, q, user)
+    return {"ok": True, "message": svc.message_dict(row)}
+
+
+MAX_MEDIA_BYTES = 10 * 1024 * 1024
+ALLOWED_MEDIA = {"image/jpeg", "image/png", "image/gif", "image/webp"}
+
+
+@router.post("/send-media")
+async def send_media(lead_id: int = Form(...), text: str = Form(""), file: UploadFile = File(...),
+                     user: str = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Send one image over Viber (optional caption in `text`)."""
+    lead, group, q = _resolve(db, user, lead_id, None)
+    mime = (file.content_type or "").lower()
+    if mime not in ALLOWED_MEDIA:
+        raise HTTPException(status_code=400, detail="Επιτρέπονται μόνο εικόνες (JPG, PNG, GIF, WEBP)")
+    data = await file.read()
+    if len(data) > MAX_MEDIA_BYTES:
+        raise HTTPException(status_code=400, detail="Η εικόνα ξεπερνά τα 10 MB")
+    try:
+        row = svc.send_viber(db, lead, text, user, file=(file.filename or "image", data, mime))
+    except ValueError as e:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=502, detail=f"Viber: {e}")
     svc.mark_read(db, q, user)
     return {"ok": True, "message": svc.message_dict(row)}
 

@@ -239,7 +239,7 @@ class SendTests(Base_):
     def test_viber_send_deduplicates_with_webhook_copy_and_moves_status(self):
         with mock.patch.object(ib, "cw_find_or_create_contact", return_value=3), \
              mock.patch.object(ib, "cw_conversation_for_contact", return_value=55), \
-             mock.patch.object(ib, "cw_post_message", return_value=100):
+             mock.patch.object(ib, "cw_post_message", return_value={"id": 100}):
             ib.send_viber(self.db, self.a, "Καλησπέρα", "SOFIA")
         # the webhook later delivers the same message
         res = ib.ingest_chatwoot_message(self.db, cw_payload(100, "outgoing", "Καλησπέρα"))
@@ -248,6 +248,24 @@ class SendTests(Base_):
         m = self.db.query(InboxMessage).one()
         self.assertEqual((m.sent_by, m.external_id, m.is_read), ("SOFIA", "100", True))
         self.assertEqual(self.db.get(Lead, self.a.id).status, "ACTIVE")       # NEW LEAD → WORKED
+
+    def test_viber_image_and_reaction(self):
+        sent_calls = []
+
+        def fake_post(conv_id, text, file=None, reply_to=None):
+            sent_calls.append((text, file, reply_to))
+            return {"id": 200 + len(sent_calls), "attachments": [{"file_type": "image", "data_url": "http://cw/img.png"}] if file else []}
+        with mock.patch.object(ib, "cw_find_or_create_contact", return_value=3), \
+             mock.patch.object(ib, "cw_conversation_for_contact", return_value=55), \
+             mock.patch.object(ib, "cw_post_message", side_effect=fake_post):
+            img = ib.send_viber(self.db, self.a, "", "SOFIA", file=("a.png", b"\x89PNG", "image/png"))
+            react = ib.send_viber(self.db, self.a, "👍", "SOFIA", reply_to="42")
+        self.assertEqual(img.attachments[0]["url"], "http://cw/img.png")
+        self.assertEqual(img.attachments[0]["type"], "image")
+        self.assertEqual(sent_calls[1][2], "42")
+        self.assertEqual(react.text, "👍")
+        with self.assertRaises(ValueError):
+            ib.send_viber(self.db, self.a, "", "SOFIA")           # neither text nor file
 
     def test_viber_limit(self):
         with self.assertRaises(ValueError):
@@ -385,6 +403,29 @@ class EndpointTests(Base_):
         with mock.patch.dict(os.environ, {"CHATWOOT_WEBHOOK_SECRET": ""}):
             self.assertEqual(c.post("/inbox/webhook/chatwoot/", json={}).status_code, 404)
         main.app.dependency_overrides.clear()
+
+    def test_send_media_endpoint(self):
+        from fastapi.testclient import TestClient
+        import main
+        from auth_utils import get_current_user
+        from database import get_db
+        main.app.dependency_overrides[get_db] = lambda: self.db
+        main.app.dependency_overrides[get_current_user] = lambda: "HARIS"
+        c = TestClient(main.app)
+        try:
+            bad = c.post("/inbox/send-media", data={"lead_id": self.a.id, "text": ""},
+                         files={"file": ("x.exe", b"MZ", "application/octet-stream")})
+            self.assertEqual(bad.status_code, 400)
+            with mock.patch.object(ib, "cw_find_or_create_contact", return_value=3), \
+                 mock.patch.object(ib, "cw_conversation_for_contact", return_value=55), \
+                 mock.patch.object(ib, "cw_post_message", return_value={"id": 300, "attachments": [
+                     {"file_type": "image", "data_url": "http://cw/i.png"}]}):
+                ok = c.post("/inbox/send-media", data={"lead_id": self.a.id, "text": "Δείτε"},
+                            files={"file": ("i.png", b"\x89PNG", "image/png")})
+            self.assertEqual(ok.status_code, 200, ok.text)
+            self.assertEqual(ok.json()["message"]["attachments"][0]["url"], "http://cw/i.png")
+        finally:
+            main.app.dependency_overrides.clear()
 
 
 if __name__ == "__main__":

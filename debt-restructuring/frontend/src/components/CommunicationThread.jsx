@@ -18,19 +18,45 @@ function FreshDot({ show }) {
   return <span className="inline-block w-2 h-2 rounded-full bg-red-500 animate-pulse mr-1.5 align-middle" title="Νέο μήνυμα" />
 }
 
-function ViberBubble({ m, fresh }) {
+const REACTIONS = ['👍', '❤️', '😊', '🙏', '👏']
+const isImage = (a) => a.type === 'image' || /\.(png|jpe?g|gif|webp|bmp)(\?|$)/i.test(a.url || a.name || '')
+const isVideo = (a) => a.type === 'video' || /\.(mp4|mov|webm)(\?|$)/i.test(a.url || '')
+const isAudio = (a) => a.type === 'audio' || /\.(mp3|ogg|m4a|wav)(\?|$)/i.test(a.url || '')
+
+function Attachment({ a, out }) {
+  if (!a.url) return <div className="text-xs opacity-70 mt-1">📎 {a.name || a.type || 'συνημμένο'}</div>
+  if (isImage(a)) {
+    return (
+      <a href={a.url} target="_blank" rel="noopener noreferrer" className="block mt-1">
+        <img src={a.url} alt={a.name || 'εικόνα'} loading="lazy" className="rounded-lg max-h-64 max-w-full object-contain bg-white/10" />
+      </a>
+    )
+  }
+  if (isVideo(a)) return <video src={a.url} controls className="rounded-lg max-h-64 max-w-full mt-1" />
+  if (isAudio(a)) return <audio src={a.url} controls className="mt-1 max-w-full" />
+  return <a href={a.url} target="_blank" rel="noopener noreferrer" className={`block text-xs underline mt-1 ${out ? 'text-blue-100' : 'text-blue-600'}`}>📎 {a.name || a.type || 'συνημμένο'}</a>
+}
+
+function ViberBubble({ m, fresh, onReact }) {
   const out = m.direction === 'out'
   return (
-    <div className={`flex ${out ? 'justify-end' : 'justify-start'}`}>
-      <div className={`max-w-[78%] rounded-2xl px-3 py-1.5 text-sm shadow-sm ${out ? 'bg-blue-600 text-white rounded-br-sm' : 'bg-purple-50 border border-purple-100 text-gray-800 rounded-bl-sm'}`}>
-        <div className="whitespace-pre-wrap break-words">
-          <FreshDot show={fresh} />
-          {m.text || (m.attachments?.length ? '' : '—')}
-        </div>
-        {(m.attachments || []).map((a, i) => (
-          <a key={i} href={a.url} target="_blank" rel="noopener noreferrer"
-            className={`block text-xs underline mt-1 ${out ? 'text-blue-100' : 'text-blue-600'}`}>📎 {a.name || a.type || 'συνημμένο'}</a>
-        ))}
+    <div className={`group flex ${out ? 'justify-end' : 'justify-start'}`}>
+      <div className={`relative max-w-[78%] rounded-2xl px-3 py-1.5 text-sm shadow-sm ${out ? 'bg-blue-600 text-white rounded-br-sm' : 'bg-purple-50 border border-purple-100 text-gray-800 rounded-bl-sm'}`}>
+        {!out && onReact && m.external_id && (
+          <div className="absolute -top-3 right-2 hidden group-hover:flex bg-white border border-gray-200 rounded-full shadow px-1 py-0.5 gap-0.5 z-10">
+            {REACTIONS.map(e => (
+              <button key={e} onClick={() => onReact(m, e)} title={`Στείλε ${e}`} className="text-base hover:scale-125 transition-transform px-0.5">{e}</button>
+            ))}
+          </div>
+        )}
+        {m.text && (
+          <div className="whitespace-pre-wrap break-words">
+            <FreshDot show={fresh} />
+            {m.text}
+          </div>
+        )}
+        {!m.text && !(m.attachments?.length) && <div><FreshDot show={fresh} />—</div>}
+        {(m.attachments || []).map((a, i) => <Attachment key={i} a={a} out={out} />)}
         <div className={`text-[10px] mt-0.5 ${out ? 'text-blue-200' : 'text-gray-400'} text-right`}>
           📱 {out && m.sent_by ? `${m.sent_by} · ` : ''}{fmtDateTime(m.ts)}
         </div>
@@ -75,13 +101,15 @@ function EmailCard({ m, fresh }) {
  * Merged Viber + email thread of one client, with composer and read/unread handling.
  * Shared by the Inbox page (mode="inbox") and the lead card (mode="lead") — same endpoints, same counters.
  */
-export default function CommunicationThread({ leadId, mode = 'lead', active = true, onMarkedUnread, onOpenLead, currentEmployee }) {
+export default function CommunicationThread({ leadId, mode = 'lead', active = true, initialTab = 'all', onMarkedUnread, onOpenLead, currentEmployee }) {
   const { refresh: refreshSummary } = useInbox()
   const ref = { lead_id: leadId }
   const key = `l${leadId}`
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
-  const [tab, setTab] = useState('all')
+  const [tab, setTab] = useState(initialTab)
+  const [attach, setAttach] = useState(null)       // image waiting to be sent over Viber
+  const fileInput = useRef(null)
   const [channel, setChannel] = useState('viber')
   const [text, setText] = useState('')
   const [subject, setSubject] = useState('')
@@ -109,10 +137,10 @@ export default function CommunicationThread({ leadId, mode = 'lead', active = tr
 
   // (re)load when the conversation changes
   useEffect(() => {
-    setData(null); setTab('all'); setText(''); setSubject(''); setSubjectTouched(false); setTo(''); setToTouched(false); setFresh(new Set())
+    setData(null); setTab(initialTab); setAttach(null); setText(''); setSubject(''); setSubjectTouched(false); setTo(''); setToTouched(false); setFresh(new Set())
     suppressAutoRead.current = false; channelInit.current = false; stickBottom.current = true
     load()
-  }, [key, load])
+  }, [key, load, initialTab])
 
   useEffect(() => {
     if (!active) return
@@ -165,8 +193,38 @@ export default function CommunicationThread({ leadId, mode = 'lead', active = tr
   const effectiveSubject = subjectTouched ? subject : replySubj
   const startsNewThread = !!lastEmailSubject && !!effectiveSubject.trim() && normSubj(effectiveSubject) !== normSubj(lastEmailSubject)
 
+  const react = async (m, emoji) => {
+    try {
+      await api.sendInboxMessage({ ...ref, channel: 'viber', text: emoji, reply_to: m.external_id })
+      stickBottom.current = true
+      toast.success(`${emoji} εστάλη`)
+      await load(); refreshSummary()
+    } catch (e) { toast.error(e?.response?.data?.detail || 'Αποτυχία αποστολής') }
+  }
+
+  const pickFile = (file) => {
+    if (!file) return
+    if (!/^image\/(jpeg|png|gif|webp)$/.test(file.type)) return toast.error('Μόνο εικόνες (JPG, PNG, GIF, WEBP)')
+    if (file.size > 10 * 1024 * 1024) return toast.error('Η εικόνα ξεπερνά τα 10 MB')
+    setAttach({ file, url: URL.createObjectURL(file) })
+    setChannel('viber')
+  }
+
   const send = async () => {
     const t = text.trim()
+    if (attach && channel === 'viber') {
+      if (sending) return
+      setSending(true)
+      try {
+        await api.sendInboxMedia(leadId, attach.file, t)
+        setText(''); setAttach(null)
+        stickBottom.current = true
+        toast.success('Η εικόνα εστάλη')
+        await load(); refreshSummary()
+      } catch (e) { toast.error(e?.response?.data?.detail || 'Αποτυχία αποστολής εικόνας') }
+      finally { setSending(false) }
+      return
+    }
     if (!t || sending) return
     if (channel === 'viber' && t.length > VIBER_MAX) return toast.error(`Μέχρι ${VIBER_MAX} χαρακτήρες για Viber`)
     setSending(true)
@@ -248,7 +306,7 @@ export default function CommunicationThread({ leadId, mode = 'lead', active = tr
           return (
             <div key={m.id}>
               {sep}
-              {m.channel === 'viber' ? <ViberBubble m={m} fresh={fresh.has(m.id)} /> : <EmailCard m={m} fresh={fresh.has(m.id)} />}
+              {m.channel === 'viber' ? <ViberBubble m={m} fresh={fresh.has(m.id)} onReact={react} /> : <EmailCard m={m} fresh={fresh.has(m.id)} />}
             </div>
           )
         })}
@@ -263,8 +321,26 @@ export default function CommunicationThread({ leadId, mode = 'lead', active = tr
               {label}
             </button>
           ))}
-          {channel === 'viber' && <span className={`ml-auto text-[10px] ${text.length > VIBER_MAX ? 'text-red-600 font-bold' : 'text-gray-400'}`}>{text.length}/{VIBER_MAX}</span>}
+          {channel === 'viber' && (
+            <>
+              <button onClick={() => fileInput.current?.click()} title="Επισύναψη εικόνας"
+                className="text-xs px-2 py-1 rounded-full bg-gray-100 text-gray-600 hover:bg-gray-200">🖼 Εικόνα</button>
+              <input ref={fileInput} type="file" accept="image/jpeg,image/png,image/gif,image/webp" className="hidden"
+                onChange={e => { pickFile(e.target.files?.[0]); e.target.value = '' }} />
+              {['👍', '😊', '🙏', '❤️'].map(e => (
+                <button key={e} onClick={() => setText(t => t + e)} className="text-base leading-none hover:scale-125 transition-transform" title="Εισαγωγή emoji">{e}</button>
+              ))}
+              <span className={`ml-auto text-[10px] ${text.length > VIBER_MAX ? 'text-red-600 font-bold' : 'text-gray-400'}`}>{text.length}/{VIBER_MAX}</span>
+            </>
+          )}
         </div>
+        {attach && channel === 'viber' && (
+          <div className="flex items-center gap-2 mb-1.5 bg-gray-50 border border-gray-200 rounded-lg p-1.5">
+            <img src={attach.url} alt="" className="h-14 rounded" />
+            <span className="text-xs text-gray-500 truncate flex-1">{attach.file.name}</span>
+            <button onClick={() => setAttach(null)} className="text-gray-400 hover:text-red-600 px-1" title="Αφαίρεση">✕</button>
+          </div>
+        )}
         {channel === 'email' && (
           <div className="mb-1.5 space-y-1">
             <div className="flex items-center gap-1.5">
@@ -283,10 +359,11 @@ export default function CommunicationThread({ leadId, mode = 'lead', active = tr
         )}
         <div className="flex gap-2 items-end">
           <textarea value={text} onChange={e => setText(e.target.value)} rows={2}
+            onPaste={e => { const f = [...(e.clipboardData?.files || [])].find(x => x.type.startsWith('image/')); if (f && channel === 'viber') { e.preventDefault(); pickFile(f) } }}
             onKeyDown={e => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); send() } }}
             placeholder={channel === 'viber' ? 'Μήνυμα Viber… (Ctrl+Enter για αποστολή)' : 'Μήνυμα email… (Ctrl+Enter για αποστολή)'}
             className="flex-1 border border-gray-200 rounded-lg px-2 py-1.5 text-sm resize-none focus:outline-none focus:ring-1 focus:ring-blue-400" />
-          <button onClick={send} disabled={sending || !text.trim() || (channel === 'viber' && text.length > VIBER_MAX)}
+          <button onClick={send} disabled={sending || (!text.trim() && !(attach && channel === 'viber')) || (channel === 'viber' && text.length > VIBER_MAX)}
             className="px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 disabled:opacity-40">
             {sending ? '…' : 'Αποστολή'}
           </button>
