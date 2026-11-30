@@ -133,34 +133,57 @@ router.get('/monthly', async (req, res) => {
   }
 });
 
-// Monthly income broken down by service category (for trend chart)
+// Monthly income broken down by service category or service type (for trend chart)
+// Query params: year (required), group_by ('category'|'service_type'), categories (csv), service_types (csv)
 router.get('/monthly-by-category', async (req, res) => {
   try {
     const year = (req.query.year || '').toString().trim();
     if (!year) return res.status(400).json({ error: 'Απαιτείται year' });
 
+    const groupByServiceType = req.query.group_by === 'service_type';
+    const catFilter  = (req.query.categories    || '').split(',').map(s => s.trim()).filter(Boolean);
+    const svcFilter  = (req.query.service_types || '').split(',').map(s => s.trim()).filter(Boolean);
+
+    const replacements = { start: `${year}-01-01`, end: `${year}-12-31` };
+    const extraClauses = [];
+
+    if (svcFilter.length) {
+      const ph = svcFilter.map((_, idx) => `:sv${idx}`).join(',');
+      svcFilter.forEach((v, idx) => { replacements[`sv${idx}`] = v; });
+      extraClauses.push(`i.service_type IN (${ph})`);
+    }
+    if (catFilter.length) {
+      const ph = catFilter.map((_, idx) => `:cat${idx}`).join(',');
+      catFilter.forEach((v, idx) => { replacements[`cat${idx}`] = v; });
+      extraClauses.push(`COALESCE(l.category, 'Άλλα') IN (${ph})`);
+    }
+
+    const whereExtra = extraClauses.length ? 'AND ' + extraClauses.join(' AND ') : '';
+    const labelExpr  = groupByServiceType ? 'i.service_type' : `COALESCE(l.category, 'Άλλα')`;
+
     const rows = await sequelize.query(`
       SELECT
         TO_CHAR(i.sale_date, 'MM') AS month,
-        COALESCE(l.category, 'Άλλα') AS category,
+        ${labelExpr} AS label,
         SUM(i.amount_collected) AS income
       FROM income i
       LEFT JOIN list_items l
         ON l.list_type = 'ΕΙΔΟΣ_ΥΠΗΡΕΣΙΑΣ' AND l.value = i.service_type
       WHERE i.sale_date BETWEEN :start AND :end
         AND i.amount_collected IS NOT NULL
-      GROUP BY month, category
+        ${whereExtra}
+      GROUP BY month, ${labelExpr}
       ORDER BY month, income DESC
-    `, { replacements: { start: `${year}-01-01`, end: `${year}-12-31` }, type: QueryTypes.SELECT });
+    `, { replacements, type: QueryTypes.SELECT });
 
-    const MONTHS = ['01','02','03','04','05','06','07','08','09','10','11','12'];
+    const MONTHS     = ['01','02','03','04','05','06','07','08','09','10','11','12'];
     const MONTH_NAMES = ['Ιαν','Φεβ','Μάρ','Απρ','Μάι','Ιούν','Ιούλ','Αύγ','Σεπ','Οκτ','Νοε','Δεκ'];
-    const categories = [...new Set(rows.map(r => r.category))].sort();
+    const categories = [...new Set(rows.map(r => r.label).filter(Boolean))].sort();
 
     const data = MONTHS.map((m, i) => {
       const entry = { month: m, name: MONTH_NAMES[i] };
       for (const cat of categories) {
-        const row = rows.find(r => r.month === m && r.category === cat);
+        const row = rows.find(r => r.month === m && r.label === cat);
         entry[cat] = parseFloat(row?.income || 0);
       }
       return entry;
