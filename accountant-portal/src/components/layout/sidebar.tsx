@@ -6,34 +6,84 @@ import { useEffect, useState } from 'react'
 import { cn } from '@/lib/utils'
 import { LayoutDashboard, Users, Building2, Zap, Target, Send, CreditCard, Percent, Inbox, BarChart3, Settings, LogOut, Globe, Mail, Phone, TrendingUp, X, MessageSquare, ListChecks, FileText, BellRing, History, ClipboardList, Scale, Gavel, Megaphone, Webhook, Search, ClipboardCheck } from 'lucide-react'
 
-const navItems = [
-  { href: '/', label: 'Dashboard', icon: LayoutDashboard, adminOnly: false },
-  { href: '/accountants', label: 'Λογιστές', icon: Users, adminOnly: true },
-  { href: '/invitations', label: 'Προσκλήσεις', icon: Mail, adminOnly: true },
-  { href: '/businesses', label: 'Επιχειρήσεις μου', icon: Building2, adminOnly: false },
-  { href: '/programs', label: 'Επιχορηγούμενα Προγράμματα', icon: Zap, adminOnly: false },
-  { href: '/matches', label: 'Matches', icon: Target, adminOnly: false },
-  { href: '/ermis-transcripts', label: 'Συζητήσεις με τον Ερμή', icon: MessageSquare, adminOnly: true, consultantOk: true },
-  { href: '/cases', label: 'Αναθέσεις Προγραμμάτων', icon: ClipboardList, adminOnly: false },
-  { href: '/microcredits-questionnaires', label: 'Ερωτηματολόγια Μικροπιστώσεων', icon: ClipboardCheck, adminOnly: true, consultantOk: true },
-  { href: '/exodikastikos', label: 'Αναθέσεις Εξωδικαστικού', icon: Scale, adminOnly: false },
-  { href: '/ptoxeusi', label: 'Αναθέσεις Πτώχευσης', icon: Gavel, adminOnly: false },
-  { href: '/chat', label: 'Επικοινωνία με i-Mentor', icon: MessageSquare, adminOnly: false },
-  { href: '/notify-matches', label: 'Custom Ειδοποιήσεις', icon: BellRing, adminOnly: true },
-  { href: '/campaigns', label: 'Ενημερώσεις προς Πελάτες', icon: Send, adminOnly: false, hideFor: ['CONSULTANT'] },
-  { href: '/templates', label: 'Πρότυπα Μηνυμάτων', icon: FileText, adminOnly: true },
-  { href: '/program-documents', label: 'Λεξικό Εγγράφων', icon: FileText, adminOnly: true },
-  { href: '/criteria', label: 'Πρόσθετα Κριτήρια', icon: ListChecks, adminOnly: true },
-  { href: '/payments', label: 'Πληρωμές', icon: CreditCard, adminOnly: true },
-  { href: '/commissions', label: 'Προμήθειες', icon: Percent, adminOnly: false, hideFor: ['CONSULTANT'] },
-  { href: '/reports', label: 'Αναφορές', icon: BarChart3, adminOnly: false, hideFor: ['CONSULTANT'] },
-  { href: '/analytics', label: 'Αναλυτικά', icon: TrendingUp, adminOnly: true },
-  { href: '/audit-log', label: 'Καταγραφή Ενεργειών', icon: History, adminOnly: true },
-  { href: '/businesses-log', label: 'Εισαγωγές Επιχειρήσεων', icon: Building2, adminOnly: true },
-  { href: '/webhook-logs', label: 'Webhook Logs', icon: Webhook, adminOnly: true },
-  { href: '/aade-lookups', label: 'Αναζητήσεις ΑΑΔΕ', icon: Search, adminOnly: true },
-  { href: '/wordpress', label: 'WordPress Templates', icon: Globe, adminOnly: true },
-  { href: '/settings', label: 'Ρυθμίσεις', icon: Settings, adminOnly: true },
+interface NavItem {
+  href: string
+  label: string
+  icon: React.ElementType
+  adminOnly: boolean
+  consultantOk?: boolean
+  hideFor?: string[]
+}
+
+// Sidebar menu, organised in sections (a section with no visible items is hidden).
+const navGroups: { title: string | null; items: NavItem[] }[] = [
+  {
+    title: null,
+    items: [
+      { href: '/', label: 'Dashboard', icon: LayoutDashboard, adminOnly: false },
+    ],
+  },
+  {
+    title: 'Πελάτες & Δίκτυο',
+    items: [
+      { href: '/businesses', label: 'Επιχειρήσεις μου', icon: Building2, adminOnly: false },
+      { href: '/accountants', label: 'Λογιστές', icon: Users, adminOnly: true },
+      { href: '/invitations', label: 'Προσκλήσεις', icon: Mail, adminOnly: true },
+    ],
+  },
+  {
+    title: 'Προγράμματα',
+    items: [
+      { href: '/programs', label: 'Επιχορηγούμενα Προγράμματα', icon: Zap, adminOnly: false },
+      { href: '/matches', label: 'Matches', icon: Target, adminOnly: false },
+      { href: '/notify-matches', label: 'Custom Ειδοποιήσεις', icon: BellRing, adminOnly: true },
+    ],
+  },
+  {
+    title: 'Υποθέσεις',
+    items: [
+      { href: '/cases', label: 'Αναθέσεις Προγραμμάτων', icon: ClipboardList, adminOnly: false },
+      { href: '/exodikastikos', label: 'Αναθέσεις Εξωδικαστικού', icon: Scale, adminOnly: false },
+      { href: '/ptoxeusi', label: 'Αναθέσεις Πτώχευσης', icon: Gavel, adminOnly: false },
+      { href: '/microcredits-questionnaires', label: 'Ερωτηματολόγια Μικροπιστώσεων', icon: ClipboardCheck, adminOnly: true, consultantOk: true },
+      { href: '/ermis-transcripts', label: 'Συζητήσεις με τον Ερμή', icon: MessageSquare, adminOnly: true, consultantOk: true },
+    ],
+  },
+  {
+    title: 'Επικοινωνία',
+    items: [
+      { href: '/chat', label: 'Επικοινωνία με i-Mentor', icon: MessageSquare, adminOnly: false },
+      { href: '/campaigns', label: 'Ενημερώσεις προς Πελάτες', icon: Send, adminOnly: false, hideFor: ['CONSULTANT'] },
+      { href: '/templates', label: 'Πρότυπα Μηνυμάτων', icon: FileText, adminOnly: true },
+    ],
+  },
+  {
+    title: 'Οικονομικά',
+    items: [
+      { href: '/payments', label: 'Πληρωμές', icon: CreditCard, adminOnly: true },
+      { href: '/commissions', label: 'Προμήθειες', icon: Percent, adminOnly: false, hideFor: ['CONSULTANT'] },
+      { href: '/reports', label: 'Αναφορές', icon: BarChart3, adminOnly: false, hideFor: ['CONSULTANT'] },
+      { href: '/analytics', label: 'Αναλυτικά', icon: TrendingUp, adminOnly: true },
+    ],
+  },
+  {
+    title: 'Παρακολούθηση',
+    items: [
+      { href: '/audit-log', label: 'Καταγραφή Ενεργειών', icon: History, adminOnly: true },
+      { href: '/webhook-logs', label: 'Webhook Logs', icon: Webhook, adminOnly: true },
+      { href: '/businesses-log', label: 'Εισαγωγές Επιχειρήσεων', icon: Building2, adminOnly: true },
+      { href: '/aade-lookups', label: 'Αναζητήσεις ΑΑΔΕ', icon: Search, adminOnly: true },
+    ],
+  },
+  {
+    title: 'Ρυθμίσεις & Εργαλεία',
+    items: [
+      { href: '/wordpress', label: 'WordPress Templates', icon: Globe, adminOnly: true },
+      { href: '/program-documents', label: 'Λεξικό Εγγράφων', icon: FileText, adminOnly: true },
+      { href: '/criteria', label: 'Πρόσθετα Κριτήρια', icon: ListChecks, adminOnly: true },
+      { href: '/settings', label: 'Ρυθμίσεις', icon: Settings, adminOnly: true },
+    ],
+  },
 ]
 
 const gemiNavItems = [
@@ -85,7 +135,9 @@ export function Sidebar({ open, onClose }: SidebarProps) {
   const isAdmin = role === 'ADMIN'
   const isConsultant = role === 'CONSULTANT'
   const accountantId = (session?.user as any)?.accountantId
-  const visible = navItems.filter(i => (!i.adminOnly || isAdmin || (isConsultant && i.consultantOk)) && !i.hideFor?.includes(role as string))
+  const visibleGroups = navGroups
+    .map(g => ({ ...g, items: g.items.filter(i => (!i.adminOnly || isAdmin || (isConsultant && i.consultantOk)) && !i.hideFor?.includes(role as string)) }))
+    .filter(g => g.items.length > 0)
   const officeHref = !isAdmin && !isConsultant && accountantId ? `/accountants/${accountantId}` : null
   const [logoUrl, setLogoUrl] = useState<string | null>(null)
   const [accountantLogoUrl, setAccountantLogoUrl] = useState<string | null>(null)
@@ -202,23 +254,32 @@ export function Sidebar({ open, onClose }: SidebarProps) {
 
         {/* Nav */}
         <nav className="flex-1 px-3 py-2 space-y-0.5 overflow-y-auto">
-          {visible.map(item => {
-            const Icon = item.icon
-            const isActive = pathname === item.href || (item.href !== '/' && pathname.startsWith(item.href))
-            return (
-              <Link key={item.href} href={item.href}
-                className={cn(
-                  'flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-150',
-                  isActive
-                    ? 'bg-indigo-500/15 text-indigo-300'
-                    : 'text-slate-400 hover:bg-slate-800 hover:text-white'
-                )}>
-                <Icon className={cn('w-4 h-4 flex-shrink-0', isActive ? 'text-indigo-300' : 'text-slate-500')} />
-                {item.label}
-                {isActive && <div className="ml-auto w-1.5 h-1.5 rounded-full bg-indigo-500" />}
-              </Link>
-            )
-          })}
+          {visibleGroups.map(group => (
+            <div key={group.title || 'top'}>
+              {group.title && (
+                <div className="pt-4 pb-1 px-3">
+                  <span className="text-[10px] font-semibold uppercase tracking-widest text-slate-500">{group.title}</span>
+                </div>
+              )}
+              {group.items.map(item => {
+                const Icon = item.icon
+                const isActive = pathname === item.href || (item.href !== '/' && pathname.startsWith(item.href))
+                return (
+                  <Link key={item.href} href={item.href}
+                    className={cn(
+                      'flex items-center gap-3 px-3 py-2 rounded-xl text-sm font-medium transition-all duration-150',
+                      isActive
+                        ? 'bg-indigo-500/15 text-indigo-300'
+                        : 'text-slate-400 hover:bg-slate-800 hover:text-white'
+                    )}>
+                    <Icon className={cn('w-4 h-4 flex-shrink-0', isActive ? 'text-indigo-300' : 'text-slate-500')} />
+                    {item.label}
+                    {isActive && <div className="ml-auto w-1.5 h-1.5 rounded-full bg-indigo-500" />}
+                  </Link>
+                )
+              })}
+            </div>
+          ))}
           {(isAdmin || isConsultant) && (
             <>
               <div className="pt-3 pb-1 px-3 flex items-center gap-2">
