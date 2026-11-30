@@ -925,7 +925,7 @@ function AchievementBar({ pct }) {
 }
 
 // Settings modal — per-employee target config + visibility toggle
-function PayrollSettingsModal({ employees, onClose, onSaved }) {
+function PayrollSettingsModal({ employees, year, onClose, onSaved }) {
   const [settings, setSettings] = useState({});
   const [saving, setSaving] = useState(null);
 
@@ -984,6 +984,35 @@ function PayrollSettingsModal({ employees, onClose, onSaved }) {
   const saveAll = async () => {
     setSaving('__all__');
     try {
+      // Freeze past months' targets for agents whose target type/value changed.
+      // This prevents historical targets from recalculating retroactively.
+      const freezeOps = [];
+      for (const agent of Object.keys(settings)) {
+        const newS = settings[agent];
+        const empData = employees.find(e => e.agent === agent);
+        const oldS = empData?.settings;
+        const targetChanged = oldS && (
+          newS.target_type !== oldS.target_type ||
+          parseFloat(newS.target_value) !== parseFloat(oldS.target_value)
+        );
+        if (targetChanged && empData?.monthly?.length) {
+          const existingOverrides = oldS.monthly_overrides || {};
+          for (const mo of empData.monthly) {
+            if (!mo.is_future && mo.target > 0) {
+              const key = `${year}-${mo.month}`;
+              if (existingOverrides[key] == null) {
+                freezeOps.push(api.patch('/payroll-settings/override', {
+                  employee_name: agent,
+                  year_month: key,
+                  value: mo.target,
+                }));
+              }
+            }
+          }
+        }
+      }
+      if (freezeOps.length) await Promise.all(freezeOps);
+
       await Promise.all(Object.keys(settings).map(agent =>
         api.post('/payroll-settings', {
           employee_name: agent,
@@ -1559,6 +1588,7 @@ function TabPayroll() {
       {showSettings && (
         <PayrollSettingsModal
           employees={allEmployees}
+          year={year}
           onClose={() => setShowSettings(false)}
           onSaved={() => loadData(year)}
         />
