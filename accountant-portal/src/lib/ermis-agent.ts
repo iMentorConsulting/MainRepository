@@ -48,6 +48,8 @@ export interface ChatMessage {
   text: string
   // The assistant's question can be answered with Ναι/Όχι/Δεν γνωρίζω → the chat shows buttons.
   quick?: boolean
+  // Set once the CANCEL note for an office-referral outcome was sent to CM (send once per chat).
+  cmCancelSentAt?: string
 }
 
 const IMENTOR_BASICS = `Η I-MENTOR είναι σύμβουλος επιχειρήσεων που υποστηρίζει ελληνικές επιχειρήσεις στην ένταξη και υλοβολή προγραμμάτων ΕΣΠΑ/ΔΥΠΑ: σύνταξη φακέλου υποβολής, παρακολούθηση της αίτησης, και υποστήριξη μέχρι την εκταμίευση. Η επιχείρηση συνήθως εξυπηρετείται μέσω του λογιστικού γραφείου της (αν έχει συνεργασία με την I-MENTOR) ή απευθείας από σύμβουλο της I-MENTOR.`
@@ -273,7 +275,7 @@ ${isLoan ? `ΣΗΜΑΝΤΙΚΟ: Αυτό το πρόγραμμα είναι ΔΑ
 - Αν η επιχείρηση ΔΕΝ είναι επιλέξιμη: πες το ευθέως και ευγενικά — ΜΗΝ αναφέρεις σύμβουλο ή επικοινωνία, μην δημιουργείς εσφαλμένες προσδοκίες.
 
 ΖΗΤΗΜΑ ΚΛΗΣΗΣ ΑΠΟ ΠΕΛΑΤΗ ΠΟΥ ΔΕΝ ΕΙΝΑΙ ΣΑΦΩΣ ΕΠΙΛΕΞΙΜΟΣ (ΚΡΙΣΙΜΟ — οι σύμβουλοί μας είναι λίγοι και δεν πρέπει να δεσμεύονται σε περιπτώσεις που πιθανότατα θα αποτύχουν):
-Αν ο πελάτης ζητήσει να τον καλέσει σύμβουλος (ή να μιλήσει με άνθρωπο) ΑΛΛΑ η επιλεξιμότητά του ΔΕΝ είναι τεκμηριωμένα θετική — δηλαδή είναι πιθανώς ανεπιλέξιμος, έχει ανοιχτό σοβαρό εμπόδιο (π.χ. χωρίς κατάλληλο ΚΑΔ, δραστηριότητα εκτός προγράμματος, όρος που δεν πληροί) ή η συζήτηση οδηγείται σε κλείσιμο — ΜΗΝ καλέσεις το εργαλείο "assign_case" και ΜΗΝ υποσχεθείς ότι θα τον καλέσει σύμβουλος. Απάντησε ευγενικά και ευθέως ότι αν επιθυμεί διευκρινίσεις μπορεί να επικοινωνήσει ο ίδιος με το γραφείο μας στο **2810 363007** (Δευτέρα–Παρασκευή, 08:00–16:30) ή στο **info@i-mentor.gr**, και ότι ο σύμβουλος θα χαρεί να τον εξυπηρετήσει. Το αν θα υπάρξει ενεργή ανάθεση το κρίνουμε ΜΟΝΟ όταν η επιλεξιμότητα φαίνεται θετική και ο πελάτης θέλει να προχωρήσει.
+Αν ο πελάτης ζητήσει να τον καλέσει σύμβουλος (ή να μιλήσει με άνθρωπο) ΑΛΛΑ η επιλεξιμότητά του ΔΕΝ είναι τεκμηριωμένα θετική — δηλαδή είναι πιθανώς ανεπιλέξιμος, έχει ανοιχτό σοβαρό εμπόδιο (π.χ. χωρίς κατάλληλο ΚΑΔ, δραστηριότητα εκτός προγράμματος, όρος που δεν πληροί) ή η συζήτηση οδηγείται σε κλείσιμο — ΜΗΝ καλέσεις το εργαλείο "assign_case" και ΜΗΝ υποσχεθείς ότι θα τον καλέσει σύμβουλος. Απάντησε ευγενικά και ευθέως ότι αν επιθυμεί διευκρινίσεις μπορεί να επικοινωνήσει ο ίδιος με το γραφείο μας στο **2810 363007** (Δευτέρα–Παρασκευή, 08:00–16:30) ή στο **info@i-mentor.gr**, και ότι ο σύμβουλος θα χαρεί να τον εξυπηρετήσει. Το αν θα υπάρξει ενεργή ανάθεση το κρίνουμε ΜΟΝΟ όταν η επιλεξιμότητα φαίνεται θετική και ο πελάτης θέλει να προχωρήσει. ΤΕΧΝΙΚΟ: στο τέλος ΑΚΡΙΒΩΣ αυτής της απάντησης (και μόνο σε αυτή την περίπτωση) πρόσθεσε τον κρυφό δείκτη [[ΓΡΑΦΕΙΟ]] — δεν εμφανίζεται στον πελάτη.
 
 ΩΡΑΡΙΟ ΕΞΥΠΗΡΕΤΗΣΗΣ:
 Οι σύμβουλοι της I-MENTOR είναι διαθέσιμοι **Δευτέρα έως Παρασκευή, 08:00–16:30**. Αν ο πελάτης ζητήσει επικοινωνία εκτός αυτών των ωρών (απόγευμα μετά τις 16:30, Σαββατοκύριακο ή αργία), ενημέρωσέ τον ευγενικά ότι η επικοινωνία γίνεται εντός ωραρίου και ότι θα επικοινωνήσουμε μαζί του την επόμενη εργάσιμη μέρα.
@@ -518,7 +520,7 @@ export async function runErmisTurn(params: {
   newBusinessClient?: boolean
   // Test harness only: use this text instead of loading the program's PDFs.
   documentsTextOverride?: string
-}): Promise<{ reply: string; caseId: string | null; tokensUsed: number; tokensUsedInput: number; tokensUsedOutput: number; quickReplies?: boolean }> {
+}): Promise<{ reply: string; caseId: string | null; tokensUsed: number; tokensUsedInput: number; tokensUsedOutput: number; quickReplies?: boolean; referredToOffice?: boolean }> {
   const apiKey = process.env.ANTHROPIC_API_KEY
   if (!apiKey) throw new Error('ANTHROPIC_API_KEY δεν έχει οριστεί στο περιβάλλον.')
 
@@ -667,6 +669,9 @@ ${docsText}`
   // Yes/No marker → strip it and tell the chat to show quick-reply buttons.
   const quickReplies = QUICK_REPLY_MARKER_RE.test(replyText)
   replyText = replyText.replace(QUICK_REPLY_MARKER_RE, '').trim()
+  // Office-referral marker → strip it and report the outcome (the route sends a CANCEL note to CM).
+  const referredToOffice = OFFICE_MARKER_RE.test(replyText)
+  replyText = replyText.replace(OFFICE_MARKER_RE, '').trim()
 
   return {
     reply: replyText,
@@ -675,9 +680,11 @@ ${docsText}`
     tokensUsedInput,
     tokensUsedOutput,
     quickReplies,
+    referredToOffice,
   }
 }
 
+const OFFICE_MARKER_RE = /\s*\[\[ΓΡΑΦΕΙΟ\]\]\s*/g
 const QUICK_REPLY_MARKER_RE = /\s*\[\[(?:ΝΑΙ_ΟΧΙ|NAI_OXI|YESNO)\]\]\s*/g
 const NEGATIVE_VERDICT_RE = /δεν\s+(είναι|είστε|ειστε)\s+(\*\*)?επιλέξιμ|ανεπιλέξιμ|δεν\s+πληρο(ί|ι)(τε)?\s+(τις\s+)?προϋποθέσ|δεν\s+μπορε(ί|ι)τε\s+να\s+ενταχθ/i
 

@@ -2,6 +2,7 @@ import { resolveRegionFromZip } from '@/lib/greek-regions'
 import { isNewBusinessLead } from '@/lib/ermis-program-payload'
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
+import { sendErmisCancelToCm } from '@/lib/ermis-cm-cancel'
 import { runErmisTurn, classifyConversation, type ChatMessage } from '@/lib/ermis-agent'
 import { buildEligibilityQuestions, parseEligibilityStorage } from '@/lib/eligibility-questions'
 import { sendErmisWebhook } from '@/lib/ermis-webhook'
@@ -116,7 +117,14 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     return NextResponse.json({ error: 'Ο Ερμής δεν είναι διαθέσιμος αυτή τη στιγμή. Δοκιμάστε ξανά σε λίγο.' }, { status: 502 })
   }
 
-  const finalHistory: ChatMessage[] = [...newHistory, { role: 'assistant', text: result.reply, ...(result.quickReplies ? { quick: true } : {}) }]
+  // Office-referral outcome: tell CM once (as CANCEL + transcript) so the history exists there.
+  const sendCancel = Boolean(result.referredToOffice) && !history.some(m => m.cmCancelSentAt)
+  const finalHistory: ChatMessage[] = [...newHistory, {
+    role: 'assistant',
+    text: result.reply,
+    ...(result.quickReplies ? { quick: true } : {}),
+    ...(sendCancel ? { cmCancelSentAt: new Date().toISOString() } : {}),
+  }]
 
   const classification = await classifyConversation(finalHistory, program.title).catch(err => {
     console.error('[ErmisChat] classification failed:', err?.message)
@@ -139,8 +147,16 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       ...(result.caseId ? { caseCreatedId: result.caseId } : {}),
       ...(classification ? { eligibilityStatus: classification.eligibility, intentStatus: classification.intent } : {}),
     },
-    select: { callbackUrl: true, leadRef: true, businessId: true },
+    select: { id: true, callbackUrl: true, leadRef: true, businessId: true },
   })
+
+  if (sendCancel) {
+    sendErmisCancelToCm({
+      tokenId: updatedToken.id,
+      programTitle: program.title,
+      transcript: finalHistory.map(m => ({ role: m.role, text: m.text })),
+    }).catch(err => console.error('[ErmisCancel] CM notify failed:', err?.message))
+  }
 
   // Fire ermis.completed webhook to CM when a case is assigned (fire-and-forget)
   if (result.caseId && updatedToken.callbackUrl) {
