@@ -150,13 +150,14 @@ export default function AutoMessagesPage() {
 
   const loadStats = async (id) => { try { setStats(s => ({ ...s, [id]: null })); const p = await getAutoRulePreview(id); setStats(s => ({ ...s, [id]: p })) } catch { /* ignore */ } }
 
+  // r = ο κανόνας με την ΤΡΕΧΟΥΣΑ κατάσταση· ο διακόπτης τον αντιστρέφει.
   const toggleEnabled = async (r) => {
-    if (!r.enabled && !confirm(`Ενεργοποίηση του κανόνα «${r.name}»;\n\nΘα στέλνονται μηνύματα σε νέα leads που ταιριάζουν, μετά από ${delayLabel(r.delay_minutes)}.`)) return
-    try { await updateAutoRule(r.id, { ...r, since_date: '' }); toast.success(r.enabled ? 'Απενεργοποιήθηκε' : 'Ενεργοποιήθηκε'); load() }
+    const turnOn = !r.enabled
+    if (turnOn && !confirm(`Ενεργοποίηση του κανόνα «${r.name}»;\n\nΘα στέλνονται μηνύματα σε νέα leads που ταιριάζουν, μετά από ${delayLabel(r.delay_minutes)}.`)) return
+    try { await updateAutoRule(r.id, { ...r, enabled: turnOn, since_date: '' }); toast.success(turnOn ? 'Ο κανόνας ενεργοποιήθηκε' : 'Ο κανόνας απενεργοποιήθηκε'); load() }
     catch (e) { toast.error(e.response?.data?.detail || 'Σφάλμα') }
   }
   const remove = async (r) => { if (confirm(`Διαγραφή του κανόνα «${r.name}»;`)) { await deleteAutoRule(r.id); load() } }
-  const flip = (r) => ({ ...r, enabled: !r.enabled })
 
   if (!data) return <div className="p-6 text-gray-400">Φόρτωση…</div>
   const meta = { programs: data.programs, statuses: data.statuses }
@@ -177,7 +178,7 @@ export default function AutoMessagesPage() {
           <div key={r.id} className={`bg-white rounded-xl border p-4 ${r.enabled ? 'border-green-300' : ''}`}>
             <div className="flex items-start gap-3">
               <div className="min-w-0">
-                <div className="font-semibold text-gray-900">{r.enabled ? '🟢' : '⏸️'} {r.name}</div>
+                <div className="font-semibold text-gray-900">{r.name}</div>
                 <div className="text-xs text-gray-500 mt-0.5">
                   {CH[r.channel]} · <b>{delayLabel(r.delay_minutes)}</b> μετά τη δημιουργία · status: {r.statuses.join(', ')}
                 </div>
@@ -187,7 +188,12 @@ export default function AutoMessagesPage() {
                 <div className="text-[11px] text-gray-400 mt-1">Στάλθηκαν: {r.sent_total} συνολικά · {r.sent_today} σήμερα</div>
               </div>
               <div className="ml-auto flex flex-col items-end gap-1 shrink-0">
-                <button onClick={() => toggleEnabled(flip(r))} className={`px-3 py-1 rounded-lg text-xs font-semibold text-white ${r.enabled ? 'bg-gray-500' : 'bg-green-600'}`}>{r.enabled ? 'Απενεργοποίηση' : 'Ενεργοποίηση'}</button>
+                <button onClick={() => toggleEnabled(r)} title={r.enabled ? 'Πατήστε για απενεργοποίηση' : 'Πατήστε για ενεργοποίηση'} className="flex items-center gap-2">
+                  <span className={`text-xs font-bold ${r.enabled ? 'text-green-700' : 'text-gray-500'}`}>{r.enabled ? 'ΕΝΕΡΓΟΣ' : 'ΑΝΕΝΕΡΓΟΣ'}</span>
+                  <span className={`relative inline-block w-11 h-6 rounded-full transition-colors ${r.enabled ? 'bg-green-500' : 'bg-gray-300'}`}>
+                    <span className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-all ${r.enabled ? 'left-[22px]' : 'left-0.5'}`} />
+                  </span>
+                </button>
                 <div className="flex gap-2 text-xs">
                   <button onClick={() => setEditing(r)} className="text-blue-600 hover:underline">Επεξεργασία</button>
                   <button onClick={() => loadStats(r.id)} className="text-gray-600 hover:underline">Στατιστικά</button>
