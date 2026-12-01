@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import toast from 'react-hot-toast'
 import RichTextEditor from '../components/RichTextEditor'
-import { getAutoRules, createAutoRule, updateAutoRule, deleteAutoRule, getAutoRulePreview, testAutoRule } from '../api'
+import { getAutoRules, createAutoRule, updateAutoRule, deleteAutoRule, getAutoRulePreview, testAutoRule, duplicateAutoRule } from '../api'
 
 const UNITS = [['minutes', 'λεπτά', 1], ['hours', 'ώρες', 60], ['days', 'ημέρες', 1440]]
 const splitDelay = (m) => {
@@ -15,7 +15,7 @@ const CH = { email: '✉️ Email', viber: '💜 Viber', both: '✉️💜 Email
 const BLANK = {
   name: '', enabled: false, programs: [], statuses: ['NEW LEAD'], delay_minutes: 1440, channel: 'email',
   email_subject: '', email_html: '<p>Αγαπητέ/ή {{name}},</p><p>…</p>', use_template: true, viber_text: '',
-  stop_on_reply: true, respect_window: true, max_overdue_days: 3, daily_cap: 100, since_date: '',
+  stop_on_reply: true, respect_window: true, max_overdue_days: 3, daily_cap: 100, since_date: '', until_date: '',
 }
 
 function Chip({ on, onClick, children }) {
@@ -24,7 +24,7 @@ function Chip({ on, onClick, children }) {
 
 function RuleEditor({ rule, meta, onClose, onSaved }) {
   const isNew = !rule.id
-  const [f, setF] = useState({ ...BLANK, ...rule, since_date: '' })
+  const [f, setF] = useState({ ...BLANK, ...rule, since_date: '', until_date: rule.created_before ? rule.created_before.slice(0, 10) : '' })
   const d0 = splitDelay(f.delay_minutes)
   const [delayV, setDelayV] = useState(d0.v)
   const [delayU, setDelayU] = useState(d0.u)
@@ -112,8 +112,16 @@ function RuleEditor({ rule, meta, onClose, onSaved }) {
             <div className="mt-3 grid grid-cols-2 gap-3 text-xs text-gray-600">
               <label className="flex items-center gap-2 col-span-2"><input type="checkbox" checked={f.stop_on_reply} onChange={e => set('stop_on_reply', e.target.checked)} /> Να μη στέλνεται σε πελάτες που έχουν ήδη απαντήσει (Viber/email)</label>
               <label className="flex items-center gap-2 col-span-2"><input type="checkbox" checked={f.respect_window} onChange={e => set('respect_window', e.target.checked)} /> Μόνο εντός ωραρίου αποστολής (10:00–19:00, όχι Κυριακές)</label>
-              <label>Μέγιστη καθυστέρηση (ημέρες): <input type="number" min="0" max="60" className="w-20 border rounded px-2 py-1 ml-1" value={f.max_overdue_days} onChange={e => set('max_overdue_days', Number(e.target.value))} /></label>
+              <label>Μέγιστη καθυστέρηση (ημέρες): <input type="number" min="0" max="730" className="w-20 border rounded px-2 py-1 ml-1" value={f.max_overdue_days} onChange={e => set('max_overdue_days', Number(e.target.value))} /></label>
               <label>Μέγιστα ανά ημέρα: <input type="number" min="1" max="1000" className="w-20 border rounded px-2 py-1 ml-1" value={f.daily_cap} onChange={e => set('daily_cap', Number(e.target.value))} /></label>
+              {rule.active_from && (
+                <div className="col-span-2 text-[11px] text-gray-500 bg-gray-50 rounded p-2">
+                  Ισχύει σήμερα για leads που δημιουργήθηκαν <b>από {new Date(rule.active_from).toLocaleString('el-GR')}</b>
+                  {rule.created_before ? <> και <b>πριν από {new Date(rule.created_before).toLocaleDateString('el-GR')}</b></> : null}.
+                </div>
+              )}
+              <label className="col-span-2">Μόνο leads που δημιουργήθηκαν <b>πριν</b> από: <input type="date" className="border rounded px-2 py-1 ml-1" value={f.until_date} onChange={e => set('until_date', e.target.value)} />
+                <div className="text-[11px] text-gray-400 mt-1">Χρήσιμο για κανόνα «παλιών leads», ώστε να μην επικαλύπτεται με τον κανόνα των νέων leads. Κενό = χωρίς όριο.</div></label>
               <label className="col-span-2">Να περιλαμβάνει και leads που δημιουργήθηκαν από: <input type="date" className="border rounded px-2 py-1 ml-1" value={f.since_date} onChange={e => set('since_date', e.target.value)} />
                 <div className="text-[11px] text-gray-400 mt-1">Κενό = μόνο νέα leads από τη στιγμή που ενεργοποιείτε τον κανόνα. Αν βάλετε παλιά ημερομηνία, αυξήστε και τη «μέγιστη καθυστέρηση», αλλιώς τα παλιά leads θα αγνοηθούν.</div></label>
             </div>
@@ -183,6 +191,7 @@ export default function AutoMessagesPage() {
                 <div className="flex gap-2 text-xs">
                   <button onClick={() => setEditing(r)} className="text-blue-600 hover:underline">Επεξεργασία</button>
                   <button onClick={() => loadStats(r.id)} className="text-gray-600 hover:underline">Στατιστικά</button>
+                  <button onClick={async () => { try { await duplicateAutoRule(r.id); toast.success('Δημιουργήθηκε αντίγραφο (απενεργοποιημένο)'); load() } catch (e) { toast.error(e.response?.data?.detail || 'Σφάλμα') } }} className="text-gray-600 hover:underline">Αντιγραφή</button>
                   <button onClick={() => remove(r)} className="text-red-500 hover:underline">Διαγραφή</button>
                 </div>
               </div>
@@ -194,6 +203,21 @@ export default function AutoMessagesPage() {
                   <span>🕐 Αναμένουν τον χρόνο τους: <b>{stats[r.id].waiting}</b></span>
                   <span>✅ Σήμερα: <b>{stats[r.id].sent_today}</b></span>
                 </div>
+                {stats[r.id].respect_window && (
+                  <div className={`mt-1 ${stats[r.id].in_window_now ? 'text-green-700' : 'text-amber-700'}`}>
+                    {stats[r.id].in_window_now ? '✅ Είμαστε μέσα στο ωράριο αποστολής' : `⏸️ Τώρα είμαστε εκτός ωραρίου αποστολής (${stats[r.id].window}, όχι Κυριακές) — τα μηνύματα στέλνονται όταν ανοίξει το ωράριο.`}
+                  </div>
+                )}
+                {stats[r.id].upcoming?.length > 0 && (
+                  <div className="mt-2">
+                    <div className="font-semibold text-gray-700 mb-0.5">🗓️ Πότε θα σταλούν (επόμενα 15)</div>
+                    <div className="space-y-0.5 max-h-44 overflow-y-auto">
+                      {stats[r.id].upcoming.map((u, i) => (
+                        <div key={i}>{new Date(u.planned_at).toLocaleString('el-GR', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} — {u.name} <span className="text-gray-400">({u.program})</span></div>
+                      ))}
+                    </div>
+                  </div>
+                )}
                 {stats[r.id].recent.length > 0 && (
                   <div className="mt-2 space-y-0.5 max-h-40 overflow-y-auto">
                     {stats[r.id].recent.map((x, i) => (

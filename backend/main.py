@@ -84,6 +84,7 @@ try:
     with engine.connect() as _early:
         for _ddl in (
             "ALTER TABLE cm_users ADD COLUMN IF NOT EXISTS department VARCHAR(40)",
+            "ALTER TABLE cm_auto_message_rules ADD COLUMN IF NOT EXISTS created_before TIMESTAMP",
             "ALTER TABLE cm_leads ADD COLUMN IF NOT EXISTS score INTEGER",
             "ALTER TABLE cm_leads ADD COLUMN IF NOT EXISTS score_info TEXT",
             "ALTER TABLE cm_leads ADD COLUMN IF NOT EXISTS last_inbound_at TIMESTAMP",

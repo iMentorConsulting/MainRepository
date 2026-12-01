@@ -410,3 +410,4 @@ export const sendInboxImage = (leadId, file, caption) => {
   return api.post(`/api/cm/inbox/lead/${leadId}/send-image`, fd, { headers: { 'Content-Type': 'multipart/form-data' } }).then(r => r.data)
 }
 export const getDepartments = () => api.get('/api/cm/users/departments').then(r => r.data)
+export const duplicateAutoRule = (id) => api.post(`/api/cm/auto-messages/${id}/duplicate`).then(r => r.data)

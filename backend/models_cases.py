@@ -1055,6 +1055,7 @@ class CMAutoMessageRule(Base):
     max_overdue_days = Column(Integer, default=3)     # never send later than delay + this many days
     daily_cap = Column(Integer, default=100)
     active_from = Column(DateTime, default=datetime.utcnow)   # only leads created after this moment
+    created_before = Column(DateTime, nullable=True)          # optional upper bound (to split old leads from new ones)
     created_by = Column(String(120))
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)

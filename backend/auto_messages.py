@@ -95,6 +95,26 @@ def render_viber(db: Session, rule: CMAutoMessageRule, lead: CMLead) -> str:
     return text[:1000]
 
 
+# ── planned send time ─────────────────────────────────────────────────────────
+
+def _planned_time(settings: dict, due_utc: datetime, respect_window: bool) -> datetime:
+    """When a message that becomes due at `due_utc` will actually go out (UTC, naive)."""
+    if not respect_window:
+        return due_utc
+    start, end = int(settings["window_start"]), int(settings["window_end"])
+    t = pytz.utc.localize(due_utc).astimezone(ATHENS)
+    for _ in range(10):
+        if t.weekday() == 6 or t.hour < start:
+            t = t.replace(hour=start, minute=0, second=0, microsecond=0)
+            if t.weekday() == 6:
+                t = (t + timedelta(days=1)).replace(hour=start, minute=0)
+        elif t.hour >= end:
+            t = (t + timedelta(days=1)).replace(hour=start, minute=0, second=0, microsecond=0)
+        else:
+            break
+    return t.astimezone(pytz.utc).replace(tzinfo=None)
+
+
 # ── engine ────────────────────────────────────────────────────────────────────
 
 def _sent_today(db: Session, rule_id: int) -> int:
@@ -117,6 +137,8 @@ def _due_query(db: Session, rule: CMAutoMessageRule, now: datetime):
         CMLead.created_at <= now - delay, CMLead.created_at >= oldest,
         CMLead.status.in_(rule.statuses or ["NEW LEAD"]),
         CMLead.do_not_contact.isnot(True), ~done)
+    if rule.created_before:
+        q = q.filter(CMLead.created_at < rule.created_before)
     if rule.programs:
         q = q.filter(CMLead.program.in_(rule.programs))
     if rule.stop_on_reply:
@@ -131,8 +153,28 @@ def _due_query(db: Session, rule: CMAutoMessageRule, now: datetime):
     return q
 
 
+def _same_client_already_done(db: Session, rule: CMAutoMessageRule, lead: CMLead) -> bool:
+    """The client (same phone / email / ΑΦΜ) already got this rule through another of their leads."""
+    from inbox import client_conditions
+    conds = client_conditions(lead)
+    if not conds:
+        return False
+    sibling_ids = [i for (i,) in db.query(CMLead.id).filter(or_(*conds), CMLead.id != lead.id).all()]
+    if not sibling_ids:
+        return False
+    return db.query(CMAutoMessageLog.id).filter(
+        CMAutoMessageLog.rule_id == rule.id, CMAutoMessageLog.lead_id.in_(sibling_ids),
+        CMAutoMessageLog.done.is_(True), or_(CMAutoMessageLog.sent_email.is_(True), CMAutoMessageLog.sent_viber.is_(True))).first() is not None
+
+
 def _send_for_lead(db: Session, rule: CMAutoMessageRule, lead: CMLead) -> None:
     from routes.cm_notifications import _send_email, _send_viber
+    if _same_client_already_done(db, rule, lead):
+        lg0 = CMAutoMessageLog(rule_id=rule.id, lead_id=lead.id, attempts=0, done=True, status="skipped",
+                               error="Ο ίδιος πελάτης το έλαβε ήδη από άλλο lead", sent_at=datetime.utcnow())
+        db.add(lg0)
+        db.commit()
+        return
     lg = (db.query(CMAutoMessageLog).filter(CMAutoMessageLog.rule_id == rule.id, CMAutoMessageLog.lead_id == lead.id).first())
     if lg is None:
         lg = CMAutoMessageLog(rule_id=rule.id, lead_id=lead.id, attempts=0)
@@ -223,6 +265,7 @@ class RuleIn(BaseModel):
     max_overdue_days: int = 3
     daily_cap: int = 100
     since_date: Optional[str] = None     # YYYY-MM-DD: also include leads created from that day
+    until_date: Optional[str] = None     # YYYY-MM-DD: only leads created BEFORE that day
 
 
 def _rule_dict(r: CMAutoMessageRule, db: Session = None) -> dict:
@@ -233,12 +276,20 @@ def _rule_dict(r: CMAutoMessageRule, db: Session = None) -> dict:
         "viber_text": r.viber_text or "", "stop_on_reply": bool(r.stop_on_reply), "respect_window": bool(r.respect_window),
         "max_overdue_days": r.max_overdue_days, "daily_cap": r.daily_cap,
         "active_from": r.active_from.isoformat() + "Z" if r.active_from else None,
+        "created_before": r.created_before.isoformat() + "Z" if r.created_before else None,
     }
     if db is not None:
         d["sent_total"] = (db.query(func.count(CMAutoMessageLog.id))
                            .filter(CMAutoMessageLog.rule_id == r.id, CMAutoMessageLog.done.is_(True)).scalar() or 0)
         d["sent_today"] = _sent_today(db, r.id)
     return d
+
+
+def _parse_day(v: Optional[str]):
+    try:
+        return datetime.strptime(v, "%Y-%m-%d") if v else None
+    except ValueError:
+        return None
 
 
 def _apply(r: CMAutoMessageRule, b: RuleIn) -> None:
@@ -258,7 +309,7 @@ def _apply(r: CMAutoMessageRule, b: RuleIn) -> None:
     r.viber_text = (b.viber_text or "")[:1000]
     r.stop_on_reply = b.stop_on_reply
     r.respect_window = b.respect_window
-    r.max_overdue_days = max(0, min(int(b.max_overdue_days), 60))
+    r.max_overdue_days = max(0, min(int(b.max_overdue_days), 730))
     r.daily_cap = max(1, min(int(b.daily_cap), 1000))
     if b.channel in ("email", "both") and not (r.email_subject and r.email_html.strip()):
         raise HTTPException(status_code=400, detail="Το email χρειάζεται θέμα και κείμενο")
@@ -281,6 +332,7 @@ def create_rule(body: RuleIn, user: CMUser = Depends(_admin), db: Session = Depe
             r.active_from = datetime.strptime(body.since_date, "%Y-%m-%d")
         except ValueError:
             pass
+    r.created_before = _parse_day(body.until_date)
     r.enabled = bool(body.enabled)
     db.add(r)
     db.commit()
@@ -300,12 +352,31 @@ def update_rule(rule_id: int, body: RuleIn, _: CMUser = Depends(_admin), db: Ses
             r.active_from = datetime.strptime(body.since_date, "%Y-%m-%d")
         except ValueError:
             pass
+    if body.until_date is not None:
+        r.created_before = _parse_day(body.until_date)
     r.enabled = bool(body.enabled)
     if r.enabled and not was_enabled and not body.since_date:
         r.active_from = datetime.utcnow()       # re-activation never reaches back to older leads
     db.commit()
     db.refresh(r)
     return _rule_dict(r, db)
+
+
+@router.post("/{rule_id}/duplicate")
+def duplicate_rule(rule_id: int, user: CMUser = Depends(_admin), db: Session = Depends(get_db)):
+    r = db.query(CMAutoMessageRule).filter(CMAutoMessageRule.id == rule_id).first()
+    if not r:
+        raise HTTPException(status_code=404, detail="Ο κανόνας δεν βρέθηκε")
+    c = CMAutoMessageRule(
+        name=f"{r.name} (αντίγραφο)", enabled=False, programs=r.programs, statuses=r.statuses,
+        delay_minutes=r.delay_minutes, channel=r.channel, email_subject=r.email_subject, email_html=r.email_html,
+        use_template=r.use_template, viber_text=r.viber_text, stop_on_reply=r.stop_on_reply,
+        respect_window=r.respect_window, max_overdue_days=r.max_overdue_days, daily_cap=r.daily_cap,
+        active_from=datetime.utcnow(), created_before=None, created_by=user.full_name)
+    db.add(c)
+    db.commit()
+    db.refresh(c)
+    return _rule_dict(c, db)
 
 
 @router.delete("/{rule_id}")
@@ -334,8 +405,21 @@ def preview(rule_id: int, _: CMUser = Depends(_admin), db: Session = Depends(get
         waiting_q = waiting_q.filter(CMLead.program.in_(r.programs))
     recent = (db.query(CMAutoMessageLog, CMLead.name).join(CMLead, CMLead.id == CMAutoMessageLog.lead_id)
               .filter(CMAutoMessageLog.rule_id == r.id).order_by(CMAutoMessageLog.id.desc()).limit(15).all())
+    st = get_followup_settings(db)
+    cand = _due_query(db, r, now).order_by(CMLead.created_at).limit(15).all() + \
+        waiting_q.order_by(CMLead.created_at).limit(15).all()
+    upcoming = []
+    for l in cand:
+        base = max(now, (l.created_at or now) + delay)            # not before it is due, not in the past
+        planned = _planned_time(st, base, r.respect_window)
+        upcoming.append({"lead_id": l.id, "name": l.name, "program": l.program_title or l.program,
+                         "planned_at": planned.isoformat() + "Z"})
+    upcoming.sort(key=lambda x: x["planned_at"])
     return {
         "due_now": due, "waiting": waiting_q.count(), "sent_today": _sent_today(db, r.id),
+        "in_window_now": _in_window(st), "respect_window": bool(r.respect_window),
+        "window": f"{st['window_start']}:00–{st['window_end']}:00",
+        "upcoming": upcoming[:15],
         "recent": [{"lead_id": l.lead_id, "name": n, "status": l.status, "email": l.sent_email, "viber": l.sent_viber,
                     "at": (l.sent_at or l.created_at).isoformat() + "Z", "error": l.error} for l, n in recent],
     }
