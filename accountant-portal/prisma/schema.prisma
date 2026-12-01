@@ -333,9 +333,7 @@ model CommissionPolicy {
   // For FIXED type
   fixedAmount             Int?            // in cents
   // For PERCENTAGE type
-  percentage              Float?          // 0-100 (shared / fallback)
-  percentageApplication   Float?          // 0-100 override for application stage
-  percentageImplementation Float?         // 0-100 override for implementation stage
+  percentage              Float?          // 0-100
   minAmount               Int?            // minimum commission in cents
   maxAmount               Int?            // maximum commission in cents (cap)
   // Which stages this applies to
