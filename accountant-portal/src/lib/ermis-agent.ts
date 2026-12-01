@@ -62,6 +62,9 @@ const TOOL_SCHEMA = {
     properties: {
       summary: { type: 'string', description: 'Σύντομη περίληψη (1-2 προτάσεις, ελληνικά) της συνομιλίας: τι ελέγχθηκε, αν φαίνεται επιλέξιμη η επιχείρηση, οποιαδήποτε επιφύλαξη.' },
       pendingItem: { type: 'string', description: 'ΜΟΝΟ αν η συζήτηση δεν ολοκληρώθηκε στο 100% (π.χ. ο πελάτης δεν απάντησε ξεκάθαρα αν θέλει να τον καλέσει σύμβουλος, μετά από μία διευκρινιστική ερώτηση). Περιγραφή της ακριβής εκκρεμότητας, ελληνικά. Άδειο/απουσιάζει αν η συζήτηση ολοκληρώθηκε κανονικά.' },
+      subintervention: { type: 'string', description: 'ΜΟΝΟ αν οι ειδικές οδηγίες του προγράμματος ορίζουν υποπαρεμβάσεις: ο κωδικός και ο τίτλος της υποπαρέμβασης που ταιριάζει στην επένδυση του πελάτη (π.χ. "Π3-77-4.1-1.5 Τουρισμός - εστίαση"). Παράλειψε αν δεν έχει εντοπιστεί σαφώς ή δεν υπάρχουν υποπαρεμβάσεις.' },
+      leadPriority: { type: 'string', enum: ['A', 'B', 'C', 'PENDING'], description: 'ΜΟΝΟ αν οι οδηγίες του προγράμματος ορίζουν κατηγορίες συνάφειας (Α ισχυρή, Β δυνατή, Γ ασθενής, PENDING = εκκρεμούν στοιχεία επιλεξιμότητας). Εσωτερική ένδειξη για τον σύμβουλο — δεν λέγεται στον πελάτη ως βαθμός.' },
+      priorityReason: { type: 'string', description: 'Μία σύντομη πρόταση που τεκμηριώνει την κατηγορία/υποπαρέμβαση (ποια ειδική προτεραιότητα καλύπτει ο πελάτης).' },
     },
     required: ['summary'],
   },
@@ -334,6 +337,9 @@ async function createPublicClientCase(params: {
   businessName: string
   summary: string
   pendingItem?: string | null
+  subintervention?: string | null
+  leadPriority?: 'A' | 'B' | 'C' | 'PENDING' | null
+  priorityReason?: string | null
   history?: ChatMessage[]
 }) {
   const business = await prisma.business.findUnique({
@@ -349,7 +355,11 @@ async function createPublicClientCase(params: {
   const pendingNote = params.pendingItem?.trim()
     ? `\n\n⚠️ Η συζήτηση με τον Ερμή ΔΕΝ ολοκληρώθηκε στο 100%. Εκκρεμότητα: ${params.pendingItem.trim()}`
     : ''
-  const description = `${params.summary}${pendingNote}`
+  const PRIORITY_LABEL: Record<string, string> = { A: 'Α — Ισχυρή συνάφεια', B: 'Β — Δυνατή συνάφεια', C: 'Γ — Ασθενής/μη τεκμηριωμένη συνάφεια', PENDING: 'Εκκρεμεί επιλεξιμότητα' }
+  const classificationNote = (params.subintervention || params.leadPriority)
+    ? `\n\n🎯 ${params.subintervention ? `Υποπαρέμβαση: ${params.subintervention}` : ''}${params.subintervention && params.leadPriority ? ' · ' : ''}${params.leadPriority ? `Κατηγορία συνάφειας: ${PRIORITY_LABEL[params.leadPriority] || params.leadPriority}` : ''}${params.priorityReason ? `\nΤεκμηρίωση: ${params.priorityReason}` : ''}`
+    : ''
+  const description = `${params.summary}${classificationNote}${pendingNote}`
 
   const ermisTranscript = params.history && params.history.length > 0
     ? params.history.map(m => `${m.role === 'user' ? 'ΠΕΛΑΤΗΣ' : 'ΕΡΜΗΣ'}: ${m.text}`).join('\n\n')
@@ -450,6 +460,10 @@ async function createPublicClientCase(params: {
     program_exact_title: params.programTitle,
     ermis_completed: true,
     ermis_transcript: ermisTranscript,
+    // Structured triage fields for the consultants' call queue (LEADER sub-intervention + A/B/Γ fit).
+    subintervention: params.subintervention ?? null,
+    lead_priority: params.leadPriority ?? null,
+    priority_reason: params.priorityReason ?? null,
     ...profile,
   }).catch(err => {
     console.error('[CaseManagement] notify failed:', err?.message)
@@ -591,6 +605,10 @@ ${docsText}`
   if (toolUse && toolUse.type === 'tool_use' && toolUse.name === 'assign_case') {
     const summary = String((toolUse.input as any)?.summary || 'Ο πελάτης φαίνεται επιλέξιμος.')
     const pendingItem = (toolUse.input as any)?.pendingItem ? String((toolUse.input as any).pendingItem) : null
+    const tin = toolUse.input as any
+    const subintervention = tin?.subintervention ? String(tin.subintervention).slice(0, 300) : null
+    const leadPriority = ['A', 'B', 'C', 'PENDING'].includes(tin?.leadPriority) ? tin.leadPriority as 'A' | 'B' | 'C' | 'PENDING' : null
+    const priorityReason = tin?.priorityReason ? String(tin.priorityReason).slice(0, 500) : null
     try {
       caseId = await createPublicClientCase({
         businessId: params.businessId,
@@ -599,6 +617,9 @@ ${docsText}`
         businessName: params.businessName,
         summary,
         pendingItem,
+        subintervention,
+        leadPriority,
+        priorityReason,
         history: params.history,
       })
     } catch {

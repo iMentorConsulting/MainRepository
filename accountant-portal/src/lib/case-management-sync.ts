@@ -62,6 +62,12 @@ export async function notifyCaseManagement(data: {
   outreach_sent?: boolean
   ermis_link?: string | null
   lead_source?: string | null
+  // Triage for the consultants' call queue — set by Ερμής for programs whose instructions
+  // define sub-interventions / fit categories (LEADER): code+title of the sub-intervention,
+  // lead_priority A|B|C|PENDING (strong / viable / weak fit / eligibility pending) and the reason.
+  subintervention?: string | null
+  lead_priority?: 'A' | 'B' | 'C' | 'PENDING' | null
+  priority_reason?: string | null
   // Full Ερμής conversation transcript, appended to description before sending.
   ermis_transcript?: string
   // The exact program title in Logistis (in addition to the coarse
