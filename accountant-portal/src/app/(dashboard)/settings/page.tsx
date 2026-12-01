@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { LogoUploader } from '@/components/shared/logo-uploader'
-import { CheckCircle, XCircle, Mail, Settings, Image as ImageIcon, Shield, Download, Lock, Banknote } from 'lucide-react'
+import { CheckCircle, XCircle, Mail, Settings, Image as ImageIcon, Shield, Download, Lock, Banknote, ListChecks } from 'lucide-react'
 import Link from 'next/link'
 
 export default function SettingsPage() {
@@ -59,6 +59,20 @@ export default function SettingsPage() {
       setCapMsg((d.results || []).map((r: any) => `${r.name}: ${r.status}`))
       setCapList(null)
     } finally { setCapBusy(false) }
+  }
+
+  // LEADER programs: list + apply Ερμής instruction files (docs/leader-instructions).
+  const [leaderOut, setLeaderOut] = useState<string>('')
+  const [leaderBusy, setLeaderBusy] = useState(false)
+  async function leaderCall(kind: 'list' | 'dry' | 'apply') {
+    if (kind === 'apply' && !window.confirm('Εφαρμογή των οδηγιών LEADER στα προγράμματα;')) return
+    setLeaderBusy(true)
+    try {
+      const res = kind === 'list'
+        ? await fetch('/api/admin/leader-programs')
+        : await fetch('/api/admin/leader-programs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dryRun: kind === 'dry' }) })
+      setLeaderOut(JSON.stringify(await res.json(), null, 2))
+    } finally { setLeaderBusy(false) }
   }
 
   const [smtpTest, setSmtpTest] = useState<'idle' | 'loading' | 'ok' | 'fail'>('idle')
@@ -353,6 +367,24 @@ export default function SettingsPage() {
         </CardContent>
       </Card>
       )}
+
+      {session?.user?.role === 'ADMIN' && <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <ListChecks size={18} />
+            Οδηγίες Ερμή για LEADER
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <p className="text-sm text-gray-500">Λίστα των προγραμμάτων LEADER και εφαρμογή των αρχείων οδηγιών (docs/leader-instructions) στο πεδίο «Ειδικές οδηγίες Ερμή» του κάθε προγράμματος. Η «Προεπισκόπηση» δεν αλλάζει τίποτα.</p>
+          <div className="flex gap-2 flex-wrap">
+            <Button variant="outline" onClick={() => leaderCall('list')} disabled={leaderBusy}>Λίστα LEADER</Button>
+            <Button variant="outline" onClick={() => leaderCall('dry')} disabled={leaderBusy}>Προεπισκόπηση εφαρμογής</Button>
+            <Button onClick={() => leaderCall('apply')} disabled={leaderBusy}>Εφαρμογή οδηγιών</Button>
+          </div>
+          {leaderOut && <pre className="text-xs bg-gray-50 border rounded-lg p-3 overflow-auto max-h-80 whitespace-pre-wrap">{leaderOut}</pre>}
+        </CardContent>
+      </Card>}
 
       {session?.user?.role === 'ADMIN' && <Card>
         <CardHeader>
