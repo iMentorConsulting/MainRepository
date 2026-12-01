@@ -27,6 +27,7 @@ interface PolicyForm {
   commissionType: string
   fixedAmount: string
   percentage: string
+  implementationPercentage: string
   minAmount: string
   maxAmount: string
   appliesToApplication: boolean
@@ -42,6 +43,7 @@ const emptyForm: PolicyForm = {
   commissionType: 'PERCENTAGE',
   fixedAmount: '',
   percentage: '',
+  implementationPercentage: '',
   minAmount: '',
   maxAmount: '',
   appliesToApplication: true,
@@ -73,6 +75,7 @@ function PolicyModal({
           commissionType: initial.commissionType,
           fixedAmount: initial.fixedAmount ? String(initial.fixedAmount / 100) : '',
           percentage: initial.percentage != null ? String(initial.percentage) : '',
+          implementationPercentage: initial.implementationPercentage != null ? String(initial.implementationPercentage) : '',
           minAmount: initial.minAmount ? String(initial.minAmount / 100) : '',
           maxAmount: initial.maxAmount ? String(initial.maxAmount / 100) : '',
           appliesToApplication: initial.appliesToApplication,
@@ -112,6 +115,8 @@ function PolicyModal({
       body.fixedAmount = form.fixedAmount ? Math.round(parseFloat(form.fixedAmount) * 100) : null
     } else {
       body.percentage = form.percentage ? parseFloat(form.percentage) : null
+      // Empty = same % as ΑΙΤΗΣΗ
+      body.implementationPercentage = form.appliesToImplementation && form.implementationPercentage ? parseFloat(form.implementationPercentage) : null
       body.minAmount = form.minAmount ? Math.round(parseFloat(form.minAmount) * 100) : null
       body.maxAmount = form.maxAmount ? Math.round(parseFloat(form.maxAmount) * 100) : null
     }
@@ -201,18 +206,37 @@ function PolicyModal({
           )}
 
           {needsPercentage && (
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Ποσοστό (%)</label>
-              <input
-                type="number"
-                step="0.01"
-                min="0"
-                max="100"
-                value={form.percentage}
-                onChange={e => set('percentage', e.target.value)}
-                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500"
-                placeholder="π.χ. 20"
-              />
+            <div className={form.appliesToApplication && form.appliesToImplementation ? 'grid grid-cols-2 gap-3' : ''}>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  {form.appliesToApplication && form.appliesToImplementation ? 'Ποσοστό Αίτησης (%)' : 'Ποσοστό (%)'}
+                </label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  max="100"
+                  value={form.percentage}
+                  onChange={e => set('percentage', e.target.value)}
+                  className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500"
+                  placeholder="π.χ. 20"
+                />
+              </div>
+              {form.appliesToApplication && form.appliesToImplementation && (
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Ποσοστό Υλοποίησης (%)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    max="100"
+                    value={form.implementationPercentage}
+                    onChange={e => set('implementationPercentage', e.target.value)}
+                    className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500"
+                    placeholder="κενό = ίδιο με Αίτηση"
+                  />
+                </div>
+              )}
             </div>
           )}
 
@@ -484,7 +508,11 @@ export default function CommissionPoliciesPage() {
                     <Td className="text-sm font-medium text-gray-900">
                       {p.commissionType === 'FIXED'
                         ? p.fixedAmount != null ? formatEur(p.fixedAmount) : '—'
-                        : p.percentage != null ? `${p.percentage}%` : '—'}
+                        : p.percentage != null
+                          ? (p.appliesToApplication && p.appliesToImplementation && p.implementationPercentage != null && p.implementationPercentage !== p.percentage
+                              ? `${p.percentage}% αίτ. / ${p.implementationPercentage}% υλ.`
+                              : `${p.percentage}%`)
+                          : '—'}
                     </Td>
                     <Td className="text-sm text-gray-600">
                       {p.minAmount != null ? formatEur(p.minAmount) : '—'}

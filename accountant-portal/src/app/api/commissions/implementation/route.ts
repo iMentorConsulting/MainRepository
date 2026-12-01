@@ -50,7 +50,7 @@ export async function POST(req: NextRequest) {
       },
     })
 
-    const calc = calculateCommission(grossCents, policy, override)
+    const calc = calculateCommission(grossCents, policy, override, 'IMPLEMENTATION')
     commissionAmount = calc.commissionAmount
     commissionRate = calc.commissionRate
   }

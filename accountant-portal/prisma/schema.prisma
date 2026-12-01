@@ -684,7 +684,9 @@ model CommissionPolicy {
   // For FIXED type
   fixedAmount             Int? // in cents
   // For PERCENTAGE type
-  percentage              Float? // 0-100
+  percentage              Float? // 0-100 (ΑΙΤΗΣΗ; also ΥΛΟΠΟΙΗΣΗ when implementationPercentage is null)
+  // Separate % for the ΥΛΟΠΟΙΗΣΗ stage. null = same as `percentage`.
+  implementationPercentage Float?
   minAmount               Int? // minimum commission in cents
   maxAmount               Int? // maximum commission in cents (cap)
   // Which stages this applies to

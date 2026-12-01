@@ -50,7 +50,7 @@ export async function GET(request: NextRequest) {
         const override = await prisma.accountantCommissionOverride.findUnique({
           where: { accountantId_commissionPolicyId: { accountantId: p.business.accountantId, commissionPolicyId: policy.id } },
         })
-        const calc = calculateCommission(p.amount, policy, override)
+        const calc = calculateCommission(p.amount, policy, override, stage)
         preview = { ...calc, policyId: policy.id, policyName: policy.name, isManual }
       }
     }

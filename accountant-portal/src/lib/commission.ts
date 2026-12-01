@@ -4,6 +4,7 @@ interface CommissionPolicy {
   commissionType: CommissionType
   fixedAmount: number | null
   percentage: number | null
+  implementationPercentage?: number | null
   minAmount: number | null
   maxAmount: number | null
 }
@@ -18,10 +19,15 @@ interface Override {
 export function calculateCommission(
   grossAmount: number, // in cents
   policy: CommissionPolicy,
-  override?: Override | null
+  override?: Override | null,
+  stage: 'APPLICATION' | 'IMPLEMENTATION' = 'APPLICATION',
 ): { commissionAmount: number; commissionRate: number | null; breakdown: string } {
   // Merge override values
-  const percentage = override?.percentage ?? policy.percentage
+  // Per-accountant override wins; otherwise the stage's own % (ΥΛΟΠΟΙΗΣΗ may differ from ΑΙΤΗΣΗ).
+  const stagePercentage = stage === 'IMPLEMENTATION'
+    ? (policy.implementationPercentage ?? policy.percentage)
+    : policy.percentage
+  const percentage = override?.percentage ?? stagePercentage
   const fixedAmount = override?.fixedAmount ?? policy.fixedAmount
   const minAmount = override?.minAmount ?? policy.minAmount
   const maxAmount = override?.maxAmount ?? policy.maxAmount

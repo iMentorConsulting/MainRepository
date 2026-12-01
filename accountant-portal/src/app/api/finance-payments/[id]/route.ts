@@ -60,7 +60,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
     const override = await prisma.accountantCommissionOverride.findUnique({
       where: { accountantId_commissionPolicyId: { accountantId: fp.business.accountantId, commissionPolicyId: policy.id } },
     })
-    const calc = calculateCommission(fp.amount, policy, override)
+    const calc = calculateCommission(fp.amount, policy, override, String(fp.category || '').includes('ΥΛΟΠΟΙΗΣΗ') ? 'IMPLEMENTATION' : 'APPLICATION')
     return NextResponse.json({ preview: { ...calc, policyId: policy.id, policyName: policy.name, isManual: true } })
   }
 
@@ -115,7 +115,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
     const override = await prisma.accountantCommissionOverride.findUnique({
       where: { accountantId_commissionPolicyId: { accountantId: business.accountantId, commissionPolicyId: policy.id } },
     })
-    const calc = calculateCommission(payment.amount, policy, override)
+    const calc = calculateCommission(payment.amount, policy, override, stage)
     commissionAmount = calc.commissionAmount
     commissionRate = calc.commissionRate
   }
