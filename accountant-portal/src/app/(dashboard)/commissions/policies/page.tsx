@@ -27,6 +27,8 @@ interface PolicyForm {
   commissionType: string
   fixedAmount: string
   percentage: string
+  percentageApplication: string
+  percentageImplementation: string
   minAmount: string
   maxAmount: string
   appliesToApplication: boolean
@@ -42,6 +44,8 @@ const emptyForm: PolicyForm = {
   commissionType: 'PERCENTAGE',
   fixedAmount: '',
   percentage: '',
+  percentageApplication: '',
+  percentageImplementation: '',
   minAmount: '',
   maxAmount: '',
   appliesToApplication: true,
@@ -73,6 +77,8 @@ function PolicyModal({
           commissionType: initial.commissionType,
           fixedAmount: initial.fixedAmount ? String(initial.fixedAmount / 100) : '',
           percentage: initial.percentage != null ? String(initial.percentage) : '',
+          percentageApplication: initial.percentageApplication != null ? String(initial.percentageApplication) : '',
+          percentageImplementation: initial.percentageImplementation != null ? String(initial.percentageImplementation) : '',
           minAmount: initial.minAmount ? String(initial.minAmount / 100) : '',
           maxAmount: initial.maxAmount ? String(initial.maxAmount / 100) : '',
           appliesToApplication: initial.appliesToApplication,
@@ -107,10 +113,19 @@ function PolicyModal({
       active: form.active,
     }
 
+    const bothStages = form.appliesToApplication && form.appliesToImplementation
     if (form.commissionType === 'FIXED') {
       body.fixedAmount = form.fixedAmount ? Math.round(parseFloat(form.fixedAmount) * 100) : null
+    } else if (bothStages) {
+      body.percentageApplication   = form.percentageApplication   ? parseFloat(form.percentageApplication)   : null
+      body.percentageImplementation = form.percentageImplementation ? parseFloat(form.percentageImplementation) : null
+      body.percentage = null
+      body.minAmount = form.minAmount ? Math.round(parseFloat(form.minAmount) * 100) : null
+      body.maxAmount = form.maxAmount ? Math.round(parseFloat(form.maxAmount) * 100) : null
     } else {
       body.percentage = form.percentage ? parseFloat(form.percentage) : null
+      body.percentageApplication   = null
+      body.percentageImplementation = null
       body.minAmount = form.minAmount ? Math.round(parseFloat(form.minAmount) * 100) : null
       body.maxAmount = form.maxAmount ? Math.round(parseFloat(form.maxAmount) * 100) : null
     }
@@ -199,21 +214,43 @@ function PolicyModal({
             </div>
           )}
 
-          {needsPercentage && (
+          {needsPercentage && form.appliesToApplication && form.appliesToImplementation ? (
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">% Αίτησης</label>
+                <input
+                  type="number" step="0.01" min="0" max="100"
+                  value={form.percentageApplication}
+                  onChange={e => set('percentageApplication', e.target.value)}
+                  className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500"
+                  placeholder="π.χ. 5"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">% Υλοποίησης</label>
+                <input
+                  type="number" step="0.01" min="0" max="100"
+                  value={form.percentageImplementation}
+                  onChange={e => set('percentageImplementation', e.target.value)}
+                  className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500"
+                  placeholder="π.χ. 10"
+                />
+              </div>
+            </div>
+          ) : needsPercentage ? (
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Ποσοστό (%)</label>
+              <label className="block text-sm font-medium text-gray-700 mb-1">
+                Ποσοστό {form.appliesToApplication ? 'Αίτησης' : 'Υλοποίησης'} (%)
+              </label>
               <input
-                type="number"
-                step="0.01"
-                min="0"
-                max="100"
+                type="number" step="0.01" min="0" max="100"
                 value={form.percentage}
                 onChange={e => set('percentage', e.target.value)}
                 className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500"
                 placeholder="π.χ. 20"
               />
             </div>
-          )}
+          ) : null}
 
           {needsMin && (
             <div>
@@ -441,7 +478,12 @@ export default function CommissionPoliciesPage() {
                     <Td className="text-sm font-medium text-gray-900">
                       {p.commissionType === 'FIXED'
                         ? p.fixedAmount != null ? formatEur(p.fixedAmount) : '—'
-                        : p.percentage != null ? `${p.percentage}%` : '—'}
+                        : p.percentageApplication != null || p.percentageImplementation != null
+                          ? <span className="text-xs leading-tight">
+                              {p.percentageApplication != null && <div>Αίτηση: {p.percentageApplication}%</div>}
+                              {p.percentageImplementation != null && <div>Υλοπ.: {p.percentageImplementation}%</div>}
+                            </span>
+                          : p.percentage != null ? `${p.percentage}%` : '—'}
                     </Td>
                     <Td className="text-sm text-gray-600">
                       {p.minAmount != null ? formatEur(p.minAmount) : '—'}
