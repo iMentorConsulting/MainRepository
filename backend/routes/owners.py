@@ -9,6 +9,8 @@ from auth_utils import get_tenant
 from pydantic import BaseModel
 from typing import Optional
 
+VAT_RATE = 0.13  # accommodation VAT: gross amounts include it
+
 router = APIRouter(prefix="/owners", tags=["owners"])
 
 MONTH_NAMES_GR = [
@@ -159,11 +161,15 @@ def owner_report(
     expenses = unit_expenses + type_expenses
     expenses.sort(key=lambda e: e.date, reverse=True)
 
+    fee_pct = (o.management_fee_percent or 0) / 100
     total_revenue = sum(b.total_price for b in bookings)
     total_commission = sum(b.commission or 0 for b in bookings)
-    net_revenue = total_revenue - total_commission
+    net_revenue = total_revenue - total_commission              # after OTA commissions
     total_expenses = sum(e.amount for e in expenses)
-    management_fee = round(net_revenue * o.management_fee_percent / 100, 2)
+    # Statement chain: gross − OTA commissions − management fee (on gross) = net; net ÷ 1.13 = net before VAT
+    management_fee = round(total_revenue * fee_pct, 2)
+    net_after_fees = round(total_revenue - total_commission - management_fee, 2)
+    net_ex_vat = round(net_after_fees / (1 + VAT_RATE), 2)
 
     # Category breakdown
     from collections import defaultdict
@@ -200,7 +206,7 @@ def owner_report(
             total_loan_payments += loan.monthly_installment
     total_loan_payments = round(total_loan_payments, 2)
 
-    owner_profit = round(net_revenue - total_expenses - total_loan_payments - management_fee, 2)
+    owner_profit = round(net_ex_vat - total_expenses - total_loan_payments, 2)
 
     unit_map = {u.id: u.name for u in units}
 
@@ -226,7 +232,9 @@ def owner_report(
                 "channel": CHANNEL_LABELS.get(b.channel, b.channel),
                 "total_price": round(b.total_price or 0, 2),
                 "commission": round(b.commission or 0, 2),
-                "net": round((b.total_price or 0) - (b.commission or 0), 2),
+                "management_fee": round((b.total_price or 0) * fee_pct, 2),
+                "net": round((b.total_price or 0) * (1 - fee_pct) - (b.commission or 0), 2),
+                "net_ex_vat": round(((b.total_price or 0) * (1 - fee_pct) - (b.commission or 0)) / (1 + VAT_RATE), 2),
             }
             for b in bookings
         ],
@@ -262,6 +270,10 @@ def owner_report(
             "total_loan_payments": total_loan_payments,
             "management_fee_percent": o.management_fee_percent,
             "management_fee": management_fee,
+            "net_after_fees": net_after_fees,
+            "vat_rate": VAT_RATE,
+            "vat": round(net_after_fees - net_ex_vat, 2),
+            "net_ex_vat": net_ex_vat,
             "owner_profit": owner_profit,
         },
     }
@@ -304,9 +316,11 @@ def _send_report_email(report: dict, tenant: str, db):
         f"<td>{b['check_in']}</td><td>{b['nights']}</td>"
         f"<td>{b['channel']}</td><td style='text-align:right'>{fmt(b['total_price'])}</td>"
         f"<td style='text-align:right'>{fmt(b['commission'])}</td>"
-        f"<td style='text-align:right'>{fmt(b['net'])}</td></tr>"
+        f"<td style='text-align:right'>{fmt(b['management_fee'])}</td>"
+        f"<td style='text-align:right'>{fmt(b['net'])}</td>"
+        f"<td style='text-align:right'>{fmt(b['net_ex_vat'])}</td></tr>"
         for b in report["bookings"]
-    ) or "<tr><td colspan='8' style='text-align:center;color:#888'>Δεν υπάρχουν κρατήσεις</td></tr>"
+    ) or "<tr><td colspan='10' style='text-align:center;color:#888'>Δεν υπάρχουν κρατήσεις</td></tr>"
 
     ex_rows = "".join(
         f"<tr><td>{e['date']}</td><td>{e['category']}</td><td>{e['item']}</td>"
@@ -324,7 +338,7 @@ def _send_report_email(report: dict, tenant: str, db):
 <table border="1" cellpadding="6" cellspacing="0" style="border-collapse:collapse;width:100%;font-size:13px">
 <tr style="background:#1e3a5f;color:white">
   <th>Μονάδα</th><th>Πελάτης</th><th>Check-in</th><th>Νύχτες</th>
-  <th>Κανάλι</th><th>Έσοδα</th><th>Προμήθεια</th><th>Καθαρά</th>
+  <th>Κανάλι</th><th>Μεικτά</th><th>Προμ. OTA</th><th>Αμοιβή Διαχ.</th><th>Καθαρά</th><th>Καθαρά προ ΦΠΑ</th>
 </tr>{bk_rows}</table>
 
 <h3>💶 Έξοδα</h3>
@@ -335,12 +349,13 @@ def _send_report_email(report: dict, tenant: str, db):
 
 <h3>📊 Σύνοψη</h3>
 <table border="0" cellpadding="6" style="font-size:14px">
-<tr><td>Συνολικά Έσοδα:</td><td><strong>{fmt(s['total_revenue'])}</strong></td></tr>
-<tr><td>Προμήθειες Πλατφορμών:</td><td style="color:#e55">-{fmt(s['total_commission'])}</td></tr>
-<tr><td>Καθαρά Έσοδα:</td><td><strong>{fmt(s['net_revenue'])}</strong></td></tr>
+<tr><td>Μεικτά Έσοδα:</td><td><strong>{fmt(s['total_revenue'])}</strong></td></tr>
+<tr><td>Προμήθειες Πλατφορμών (OTA):</td><td style="color:#e55">-{fmt(s['total_commission'])}</td></tr>
+<tr><td>Αμοιβή Διαχείρισης ({s['management_fee_percent']:g}% επί των μεικτών):</td><td style="color:#e55">-{fmt(s['management_fee'])}</td></tr>
+<tr style="border-top:1px solid #ccc"><td>Καθαρά Έσοδα:</td><td><strong>{fmt(s['net_after_fees'])}</strong></td></tr>
+<tr><td>Καθαρά Έσοδα προ ΦΠΑ ({s['vat_rate']*100:g}%):</td><td><strong>{fmt(s['net_ex_vat'])}</strong></td></tr>
 <tr><td>Έξοδα Μονάδων:</td><td style="color:#e55">-{fmt(s['total_expenses'])}</td></tr>
 <tr><td>Δανειακές Υποχρεώσεις:</td><td style="color:#e55">-{fmt(s['total_loan_payments'])}</td></tr>
-<tr><td>Αμοιβή Διαχείρισης ({s['management_fee_percent']}%):</td><td style="color:#e55">-{fmt(s['management_fee'])}</td></tr>
 <tr style="background:#f0f7f0"><td><strong>ΚΑΘΑΡΟ ΚΕΡΔΟΣ ΙΔΙΟΚΤΗΤΗ:</strong></td>
 <td><strong style="color:#1a7f3c;font-size:16px">{fmt(s['owner_profit'])}</strong></td></tr>
 </table>

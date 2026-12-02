@@ -1,3 +1,4 @@
+import { OwnerStatement, OwnerBookingsTable } from '../components/OwnerStatement'
 import { useEffect, useState, useRef } from 'react'
 import {
   getOwners, createOwner, updateOwner, deleteOwner, assignOwnerUnits,
@@ -140,8 +141,8 @@ function ReportViewer({ owner, onClose }) {
     const o = report.owner
 
     const bkRows = report.bookings.length === 0
-      ? `<tr><td colspan="8" style="text-align:center;color:#888;padding:12px">Δεν υπάρχουν κρατήσεις</td></tr>`
-      : report.bookings.map(b => `<tr><td>${b.unit_name}</td><td>${b.customer}</td><td>${b.check_in}</td><td style="text-align:center">${b.nights}</td><td>${b.channel}</td><td style="text-align:right">${fmt(b.total_price)}</td><td style="text-align:right;color:#cc0000">-${fmt(b.commission)}</td><td style="text-align:right;font-weight:bold;color:#155724">${fmt(b.net)}</td></tr>`).join('')
+      ? `<tr><td colspan="10" style="text-align:center;color:#888;padding:12px">Δεν υπάρχουν κρατήσεις</td></tr>`
+      : report.bookings.map(b => `<tr><td>${b.unit_name}</td><td>${b.customer}</td><td>${b.check_in}</td><td style="text-align:center">${b.nights}</td><td>${b.channel}</td><td style="text-align:right">${fmt(b.total_price)}</td><td style="text-align:right;color:#cc0000">−${fmt(b.commission)}</td><td style="text-align:right;color:#cc0000">−${fmt(b.management_fee)}</td><td style="text-align:right;font-weight:bold">${fmt(b.net)}</td><td style="text-align:right;font-weight:bold;color:#1e40af">${fmt(b.net_ex_vat)}</td></tr>`).join('')
 
     const exRows = report.expenses.length === 0
       ? `<tr><td colspan="5" style="text-align:center;color:#888;padding:12px">Δεν υπάρχουν έξοδα</td></tr>`
@@ -165,6 +166,7 @@ td{padding:4px 7px;border-bottom:1px solid #eee}
 .tile{border:1px solid #ddd;border-radius:6px;padding:7px 10px}
 .tile .lbl{font-size:9px;color:#666;margin-bottom:2px}
 .tile .val{font-size:14px;font-weight:bold}
+.st{width:100%;max-width:520px;font-size:12px;margin-bottom:6px}.st td{padding:5px 8px;border-bottom:1px solid #eee}.st td:last-child{text-align:right;white-space:nowrap}.st .sub td{background:#f5f5f5;font-weight:bold}.st .key td{background:#eff6ff;font-weight:bold;color:#1e3a8a}
 .pb{border:2px solid;border-radius:6px;padding:10px 14px;display:flex;justify-content:space-between;align-items:center;margin:12px 0}
 .cg{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:12px}
 .ctile{border:1px solid #fecaca;background:#fff5f5;border-radius:6px;padding:7px 10px}
@@ -175,20 +177,22 @@ td{padding:4px 7px;border-bottom:1px solid #eee}
 <p style="color:#444;margin:2px 0;font-size:13px">${report.period.label} &nbsp;|&nbsp; <strong>${owner.name}</strong></p>
 <p style="color:#666;font-size:10px;margin:2px 0">Αμοιβή Διαχειριστή: ${o.management_fee_percent}% · Μονάδες: ${report.units.map(u => u.name).join(', ')}</p>
 <h2>Σύνοψη</h2>
-<div class="sg">
-<div class="tile"><div class="lbl">Συνολικά Έσοδα</div><div class="val">${fmt(s.total_revenue)}</div></div>
-<div class="tile"><div class="lbl">Καθαρά Έσοδα</div><div class="val" style="color:#1a56db">${fmt(s.net_revenue)}</div></div>
-<div class="tile"><div class="lbl">Έξοδα Μονάδων</div><div class="val" style="color:#cc0000">${fmt(s.total_expenses)}</div></div>
-<div class="tile"><div class="lbl">Δανειακές Υποχρ.</div><div class="val" style="color:#b45309">${fmt(s.total_loan_payments??0)}</div></div>
-<div class="tile"><div class="lbl">Αμοιβή Διαχ. (${o.management_fee_percent}%)</div><div class="val" style="color:#92400e">${fmt(s.management_fee)}</div></div>
-</div>
+<table class="st">
+<tr><td>Μεικτά Έσοδα</td><td>${fmt(s.total_revenue)}</td></tr>
+<tr><td>Προμήθειες Πλατφορμών (OTA)</td><td style="color:#cc0000">−${fmt(s.total_commission)}</td></tr>
+<tr><td>Αμοιβή Διαχείρισης (${s.management_fee_percent}% επί των μεικτών)</td><td style="color:#cc0000">−${fmt(s.management_fee)}</td></tr>
+<tr class="sub"><td>Καθαρά Έσοδα</td><td>${fmt(s.net_after_fees)}</td></tr>
+<tr class="key"><td>Καθαρά Έσοδα προ ΦΠΑ ${Math.round((s.vat_rate??0.13)*100)}% <span style="font-weight:normal;color:#666">(ΦΠΑ ${fmt(s.vat)})</span></td><td>${fmt(s.net_ex_vat)}</td></tr>
+<tr><td>Έξοδα Μονάδων</td><td style="color:#cc0000">−${fmt(s.total_expenses)}</td></tr>
+<tr><td>Δανειακές Υποχρεώσεις</td><td style="color:#cc0000">−${fmt(s.total_loan_payments??0)}</td></tr>
+</table>
 <div class="pb" style="background:${s.owner_profit>=0?'#f0fdf4':'#fef2f2'};border-color:${s.owner_profit>=0?'#86efac':'#fca5a5'}">
 <span style="font-weight:bold;font-size:13px">ΚΑΘΑΡΟ ΚΕΡΔΟΣ ΙΔΙΟΚΤΗΤΗ</span>
 <span style="font-size:20px;font-weight:bold;color:${s.owner_profit>=0?'#166534':'#b91c1c'}">${fmt(s.owner_profit)}</span>
 </div>
 <h2>Κρατήσεις (${report.bookings.length})</h2>
-<table><thead><tr><th>Μονάδα</th><th>Πελάτης</th><th>Check-in</th><th>Νύχτες</th><th>Κανάλι</th><th style="text-align:right">Έσοδα</th><th style="text-align:right">Προμήθεια</th><th style="text-align:right">Καθαρά</th></tr></thead>
-<tbody>${bkRows}</tbody>${report.bookings.length>0?`<tfoot><tr class="tf"><td colspan="5" style="text-align:right">Σύνολο</td><td style="text-align:right">${fmt(s.total_revenue)}</td><td style="text-align:right;color:#cc0000">-${fmt(s.total_commission)}</td><td style="text-align:right;color:#155724">${fmt(s.net_revenue)}</td></tr></tfoot>`:''}</table>
+<table><thead><tr><th>Μονάδα</th><th>Πελάτης</th><th>Check-in</th><th>Νύχτες</th><th>Κανάλι</th><th style="text-align:right">Μεικτά</th><th style="text-align:right">Προμ. OTA</th><th style="text-align:right">Αμοιβή Διαχ.</th><th style="text-align:right">Καθαρά</th><th style="text-align:right">Καθαρά προ ΦΠΑ</th></tr></thead>
+<tbody>${bkRows}</tbody>${report.bookings.length>0?`<tfoot><tr class="tf"><td colspan="5" style="text-align:right">Σύνολο</td><td style="text-align:right">${fmt(s.total_revenue)}</td><td style="text-align:right;color:#cc0000">−${fmt(s.total_commission)}</td><td style="text-align:right;color:#cc0000">−${fmt(s.management_fee)}</td><td style="text-align:right">${fmt(s.net_after_fees)}</td><td style="text-align:right;color:#1e40af">${fmt(s.net_ex_vat)}</td></tr></tfoot>`:''}</table>
 <h2>Έξοδα Μονάδων (${report.expenses.length})</h2>
 <table><thead><tr><th>Ημ/νία</th><th>Κατηγορία</th><th>Περιγραφή</th><th>Προμηθευτής</th><th style="text-align:right">Ποσό</th></tr></thead>
 <tbody>${exRows}</tbody>${report.expenses.length>0?`<tfoot><tr class="tf"><td colspan="4" style="text-align:right">Σύνολο Εξόδων</td><td style="text-align:right;color:#cc0000">${fmt(s.total_expenses)}</td></tr></tfoot>`:''}</table>
@@ -253,71 +257,13 @@ ${loanRows?`<h2>Δανειακές Υποχρεώσεις Μήνα</h2><table><t
               <p className="text-sm text-gray-500">Μονάδες: {report.units.map(u => u.name).join(' · ') || '—'}</p>
             </div>
 
-            {/* Summary tiles */}
-            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
-              {[
-                { label: 'Συνολικά Έσοδα', value: fmt(s.total_revenue), color: 'text-gray-800' },
-                { label: 'Καθαρά Έσοδα', value: fmt(s.net_revenue), color: 'text-blue-700' },
-                { label: 'Έξοδα Μονάδων', value: fmt(s.total_expenses), color: 'text-red-600' },
-                { label: 'Δανειακές Υποχρ.', value: fmt(s.total_loan_payments ?? 0), color: 'text-orange-600' },
-                { label: `Αμοιβή Διαχ. (${s.management_fee_percent}%)`, value: fmt(s.management_fee), color: 'text-amber-600' },
-              ].map(t => (
-                <div key={t.label} className="bg-gray-50 border border-gray-200 rounded-xl p-3">
-                  <p className="text-xs text-gray-700 mb-1">{t.label}</p>
-                  <p className={`text-lg font-bold ${t.color}`}>{t.value}</p>
-                </div>
-              ))}
-            </div>
-
-            {/* Profit box */}
-            <div className={`rounded-xl border-2 p-4 flex items-center justify-between ${s.owner_profit >= 0 ? 'bg-green-50 border-green-300' : 'bg-red-50 border-red-300'}`}>
-              <p className="font-bold text-gray-700 text-lg">ΚΑΘΑΡΟ ΚΕΡΔΟΣ ΙΔΙΟΚΤΗΤΗ</p>
-              <p className={`text-3xl font-bold ${s.owner_profit >= 0 ? 'text-green-700' : 'text-red-600'}`}>{fmt(s.owner_profit)}</p>
-            </div>
+            {/* Statement: gross → OTA → management fee → net → net before VAT → profit */}
+            <OwnerStatement s={s} fmt={fmt} />
 
             {/* Bookings table */}
             <div>
               <h4 className="font-semibold text-gray-700 mb-2">📋 Κρατήσεις ({report.bookings.length})</h4>
-              <div className="overflow-x-auto rounded-xl border border-gray-200">
-                <table className="w-full text-sm">
-                  <thead><tr className="bg-[#1e3a5f] text-white text-xs">
-                    <th className="text-left px-3 py-2">Μονάδα</th>
-                    <th className="text-left px-3 py-2">Πελάτης</th>
-                    <th className="px-3 py-2">Check-in</th>
-                    <th className="px-3 py-2 hidden md:table-cell">Νύχτες</th>
-                    <th className="px-3 py-2 hidden md:table-cell">Κανάλι</th>
-                    <th className="text-right px-3 py-2">Έσοδα</th>
-                    <th className="text-right px-3 py-2 hidden md:table-cell">Προμήθεια</th>
-                    <th className="text-right px-3 py-2">Καθαρά</th>
-                  </tr></thead>
-                  <tbody>
-                    {report.bookings.length === 0
-                      ? <tr><td colSpan={8} className="text-center py-6 text-gray-400">Δεν υπάρχουν κρατήσεις</td></tr>
-                      : report.bookings.map(b => (
-                        <tr key={b.id} className="border-t border-gray-100 hover:bg-gray-50">
-                          <td className="px-3 py-2 font-medium">{b.unit_name}</td>
-                          <td className="px-3 py-2">{b.customer}</td>
-                          <td className="px-3 py-2 text-center">{b.check_in}</td>
-                          <td className="px-3 py-2 text-center hidden md:table-cell">{b.nights}</td>
-                          <td className="px-3 py-2 text-center hidden md:table-cell text-xs">{b.channel}</td>
-                          <td className="px-3 py-2 text-right">{fmt(b.total_price)}</td>
-                          <td className="px-3 py-2 text-right text-red-600 hidden md:table-cell">{fmt(b.commission)}</td>
-                          <td className="px-3 py-2 text-right font-semibold text-green-700">{fmt(b.net)}</td>
-                        </tr>
-                      ))
-                    }
-                  </tbody>
-                  {report.bookings.length > 0 && (
-                    <tfoot><tr className="bg-gray-50 border-t-2 border-gray-300 font-bold">
-                      <td colSpan={5} className="px-3 py-2 text-right hidden md:table-cell">Σύνολο</td>
-                      <td colSpan={5} className="px-3 py-2 text-right md:hidden">Σύνολο</td>
-                      <td className="px-3 py-2 text-right">{fmt(s.total_revenue)}</td>
-                      <td className="px-3 py-2 text-right text-red-600 hidden md:table-cell">{fmt(s.total_commission)}</td>
-                      <td className="px-3 py-2 text-right text-green-700">{fmt(s.net_revenue)}</td>
-                    </tr></tfoot>
-                  )}
-                </table>
-              </div>
+              <OwnerBookingsTable bookings={report.bookings} s={s} fmt={fmt} />
             </div>
 
             {/* Expenses table */}

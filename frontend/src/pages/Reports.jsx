@@ -1,3 +1,4 @@
+import { OwnerStatement, OwnerBookingsTable } from '../components/OwnerStatement'
 import { useEffect, useState, useMemo } from 'react'
 import UnitGroupFilter from '../components/UnitGroupFilter'
 import { getOccupancy, getByChannel, getFinancial, getPriceAnalytics, getExpenses, getLoanTotal, getOwners, getOwnerReport, sendOwnerReport, getUnits } from '../api'
@@ -661,70 +662,13 @@ export default function Reports() {
                   )}
                 </div>
 
-                {/* Summary tiles */}
-                <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
-                  {[
-                    { label: 'Συνολικά Έσοδα', value: fmtEurO(s.total_revenue), color: 'text-gray-800' },
-                    { label: 'Καθαρά Έσοδα', value: fmtEurO(s.net_revenue), color: 'text-blue-700' },
-                    { label: 'Έξοδα Μονάδων', value: fmtEurO(s.total_expenses), color: 'text-red-600' },
-                    { label: 'Δανειακές Υποχρ.', value: fmtEurO(s.total_loan_payments ?? 0), color: 'text-orange-600' },
-                    { label: `Αμοιβή Διαχ. (${o.management_fee_percent}%)`, value: fmtEurO(s.management_fee), color: 'text-amber-600' },
-                  ].map(t => (
-                    <div key={t.label} className="bg-gray-50 border border-gray-200 rounded-xl p-3">
-                      <p className="text-xs text-gray-500 mb-1">{t.label}</p>
-                      <p className={`text-lg font-bold ${t.color}`}>{t.value}</p>
-                    </div>
-                  ))}
-                </div>
-
-                {/* Profit */}
-                <div className={`rounded-xl border-2 p-4 flex items-center justify-between ${s.owner_profit >= 0 ? 'bg-green-50 border-green-300' : 'bg-red-50 border-red-300'}`}>
-                  <p className="font-bold text-gray-700 text-lg">ΚΑΘΑΡΟ ΚΕΡΔΟΣ ΙΔΙΟΚΤΗΤΗ</p>
-                  <p className={`text-3xl font-bold ${s.owner_profit >= 0 ? 'text-green-700' : 'text-red-600'}`}>{fmtEurO(s.owner_profit)}</p>
-                </div>
+                {/* Statement: gross → OTA → management fee → net → net before VAT → profit */}
+                <OwnerStatement s={s} fmt={fmtEurO} />
 
                 {/* Bookings */}
                 <div>
                   <h4 className="font-semibold text-gray-700 mb-2">📋 Κρατήσεις ({ownerReport.bookings.length})</h4>
-                  <div className="overflow-x-auto rounded-xl border border-gray-200">
-                    <table className="w-full text-sm">
-                      <thead><tr className="bg-[#1e3a5f] text-white text-xs">
-                        <th className="text-left px-3 py-2">Μονάδα</th>
-                        <th className="text-left px-3 py-2">Πελάτης</th>
-                        <th className="text-left px-3 py-2">Check-in</th>
-                        <th className="text-center px-3 py-2">Νύχτες</th>
-                        <th className="text-left px-3 py-2">Κανάλι</th>
-                        <th className="text-right px-3 py-2">Έσοδα</th>
-                        <th className="text-right px-3 py-2 text-red-300">Προμήθεια</th>
-                        <th className="text-right px-3 py-2 text-green-300">Καθαρά</th>
-                      </tr></thead>
-                      <tbody>
-                        {ownerReport.bookings.length === 0
-                          ? <tr><td colSpan={8} className="text-center py-6 text-gray-400">Δεν υπάρχουν κρατήσεις</td></tr>
-                          : ownerReport.bookings.map(b => (
-                            <tr key={b.id} className="border-t border-gray-100 hover:bg-gray-50">
-                              <td className="px-3 py-2 font-medium text-gray-700">{b.unit_name}</td>
-                              <td className="px-3 py-2">{b.customer}</td>
-                              <td className="px-3 py-2 text-gray-500">{b.check_in}</td>
-                              <td className="px-3 py-2 text-center">{b.nights}</td>
-                              <td className="px-3 py-2 text-gray-500">{b.channel}</td>
-                              <td className="px-3 py-2 text-right">{fmtEurO(b.total_price)}</td>
-                              <td className="px-3 py-2 text-right text-red-600">-{fmtEurO(b.commission)}</td>
-                              <td className="px-3 py-2 text-right font-semibold text-green-700">{fmtEurO(b.net)}</td>
-                            </tr>
-                          ))
-                        }
-                      </tbody>
-                      {ownerReport.bookings.length > 0 && (
-                        <tfoot><tr className="bg-gray-50 border-t-2 border-gray-300 font-bold text-sm">
-                          <td colSpan={5} className="px-3 py-2 text-right">Σύνολο</td>
-                          <td className="px-3 py-2 text-right">{fmtEurO(s.total_revenue)}</td>
-                          <td className="px-3 py-2 text-right text-red-600">-{fmtEurO(s.total_commission)}</td>
-                          <td className="px-3 py-2 text-right text-green-700">{fmtEurO(s.net_revenue)}</td>
-                        </tr></tfoot>
-                      )}
-                    </table>
-                  </div>
+                  <OwnerBookingsTable bookings={ownerReport.bookings} s={s} fmt={fmtEurO} />
                 </div>
 
                 {/* Expenses */}
