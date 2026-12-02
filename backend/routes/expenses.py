@@ -204,11 +204,12 @@ def download_template():
     wb = openpyxl.Workbook()
     ws = wb.active
     ws.title = "Έξοδα"
-    headers = ["Ημερομηνία (ΕΕΕΕ-ΜΜ-ΗΗ)", "Κατηγορία", "Περιγραφή", "Προμηθευτής", "Ποσό €", "Μονάδα (προαιρετικό)"]
+    headers = ["Ημ. έκδοσης (ΕΕΕΕ-ΜΜ-ΗΗ)", "Κατηγορία", "Περιγραφή", "Προμηθευτής", "Ποσό €", "Μονάδα (προαιρετικό)",
+               "Αφορά από (προαιρετικό)", "Αφορά έως (προαιρετικό)"]
     ws.append(headers)
-    ws.append(["2025-01-15", "ΡΕΥΜΑ", "Λογαριασμός ΔΕΗ Ιανουαρίου", "ΔΕΗ", 150.00, ""])
-    ws.append(["2025-01-21", "ΝΕΡΟ", "Λογαριασμός ΔΕΥΑ", "ΔΕΥΑ", 80.00, ""])
-    ws.append(["2025-01-28", "ΚΑΘΑΡΙΣΜΟΙ", "Καθαρισμός μετά αναχώρηση", "ΚΑΘΑΡΙΣΤΡΙΑ", 60.00, "VILLA VERDE"])
+    ws.append(["2025-10-15", "ΡΕΥΜΑ", "Εκκαθαριστικός ΔΕΗ 28/07-28/08", "ΔΕΗ", 310.00, "VILLA VERDE", "2025-07-28", "2025-08-28"])
+    ws.append(["2025-10-02", "ΝΕΡΟ", "Λογαριασμός ΔΕΥΑ Αυγούστου", "ΔΕΥΑ", 80.00, "", "08/2025", ""])
+    ws.append(["2025-01-28", "ΚΑΘΑΡΙΣΜΟΙ", "Καθαρισμός μετά αναχώρηση", "ΚΑΘΑΡΙΣΤΡΙΑ", 60.00, "VILLA VERDE", "", ""])
     hdr_fill = PatternFill("solid", fgColor="1e3a5f")
     hdr_font = Font(bold=True, color="FFFFFF")
     for cell in ws[1]:
@@ -221,6 +222,17 @@ def download_template():
     ws.column_dimensions["D"].width = 22
     ws.column_dimensions["E"].width = 12
     ws.column_dimensions["F"].width = 22
+    ws.column_dimensions["G"].width = 24
+    ws.column_dimensions["H"].width = 24
+    note = wb.create_sheet("Οδηγίες")
+    for line in (
+        ["Στήλες «Αφορά από / έως»: η περίοδος που αφορά το έξοδο (π.χ. λογαριασμός που εκδόθηκε τον Οκτώβριο για τον Αύγουστο)."],
+        ["Περίοδος: συμπληρώστε και τις δύο ημερομηνίες, π.χ. 2025-07-28 και 2025-08-28 (ή 28/07/2025)."],
+        ["Ολόκληρος μήνας: γράψτε μόνο τον μήνα στο «Αφορά από», π.χ. 08/2025 ή 2025-08, και αφήστε κενό το «Αφορά έως»."],
+        ["Κενές στήλες: το έξοδο μετράει στην ημερομηνία έκδοσης."],
+    ):
+        note.append(line)
+    note.column_dimensions["A"].width = 120
     ws2 = wb.create_sheet("Κατηγορίες")
     ws2.append(["Διαθέσιμες Κατηγορίες"])
     ws2["A1"].font = Font(bold=True)
@@ -253,6 +265,37 @@ def _parse_date(val):
     raise ValueError(f"Μη αναγνώσιμη ημερομηνία: {s!r}")
 
 
+def _parse_period(from_val, to_val):
+    """(period_from, period_to) from the two Excel cells; a month alone in the first means that whole month."""
+    import calendar as _cal
+    import re as _re
+    if from_val in (None, "") and to_val in (None, ""):
+        return None, None
+    if to_val in (None, ""):
+        if hasattr(from_val, "year") and hasattr(from_val, "month"):
+            # Excel often turns "08/2025" into a date (1/8/2025): take it as that whole month
+            y, mth = from_val.year, from_val.month
+            return date(y, mth, 1), date(y, mth, _cal.monthrange(y, mth)[1])
+        txt = str(from_val).strip()
+        m = _re.fullmatch(r"(\d{1,2})[/.-](\d{4})", txt) or None
+        if m:
+            month, year = int(m.group(1)), int(m.group(2))
+        else:
+            m = _re.fullmatch(r"(\d{4})[/.-](\d{1,2})", txt)
+            if not m:
+                raise ValueError(f"«Αφορά έως» κενό: γράψτε μήνα (π.χ. 08/2025) στο «Αφορά από» ή συμπληρώστε και τις δύο ημερομηνίες")
+            year, month = int(m.group(1)), int(m.group(2))
+        if not 1 <= month <= 12:
+            raise ValueError(f"Μη έγκυρος μήνας: {txt!r}")
+        return date(year, month, 1), date(year, month, _cal.monthrange(year, month)[1])
+    if from_val in (None, ""):
+        raise ValueError("Συμπληρώστε και το «Αφορά από»")
+    p_from, p_to = _parse_date(from_val), _parse_date(to_val)
+    if p_to < p_from:
+        raise ValueError("Η περίοδος «Αφορά» τελειώνει πριν ξεκινήσει")
+    return p_from, p_to
+
+
 def _parse_amount(val):
     if isinstance(val, (int, float)):
         return float(val)
@@ -274,8 +317,8 @@ async def import_expenses(
 
     skipped = 0
     for i, row in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):
-        padded = (list(row) + [None] * 6)[:6]
-        date_val, category, item, vendor, amount, unit_ref = padded
+        padded = (list(row) + [None] * 8)[:8]
+        date_val, category, item, vendor, amount, unit_ref, period_from_val, period_to_val = padded
         if not any(padded):
             continue
         if not category or not item or not amount:
@@ -287,6 +330,7 @@ async def import_expenses(
             parsed_category = str(category).upper().strip()
             parsed_item = str(item).strip()
             parsed_vendor = str(vendor).strip() if vendor else None
+            period_from, period_to = _parse_period(period_from_val, period_to_val)
 
             # Duplicate check: same date + category + item + vendor + amount
             exists = db.query(Expense).filter(
@@ -312,6 +356,8 @@ async def import_expenses(
                 vendor=parsed_vendor,
                 amount=parsed_amount,
                 unit_id=unit_id,
+                period_from=period_from,
+                period_to=period_to,
             )
             db.add(e)
             imported += 1
