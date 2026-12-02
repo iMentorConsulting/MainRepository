@@ -118,6 +118,10 @@ def _send_gmail(to: str, subject: str, body: str) -> tuple[bool, str]:
     refresh_token = os.getenv("GMAIL_REFRESH_TOKEN", "").strip()
     if not all([sender, client_id, client_secret, refresh_token]):
         return False, "SMTP_USER, GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET ή GMAIL_REFRESH_TOKEN δεν έχουν οριστεί"
+    from email_utils import first_email
+    to_addr = first_email(to)
+    if not to_addr:
+        return False, f"Μη έγκυρο email παραλήπτη: {str(to)[:80]!r}"
     try:
         from google.oauth2.credentials import Credentials
         from google.auth.transport.requests import Request
@@ -137,7 +141,7 @@ def _send_gmail(to: str, subject: str, body: str) -> tuple[bool, str]:
         msg = MIMEMultipart("alternative")
         msg["Subject"] = subject
         msg["From"] = "i-Mentor Συμβουλευτική <" + sender + ">"
-        msg["To"] = to
+        msg["To"] = to_addr
         msg["Reply-To"] = sender
         msg.attach(MIMEText(_markup_strip(body), "plain", "utf-8"))
         msg.attach(MIMEText(_markup_to_html(body), "html", "utf-8"))

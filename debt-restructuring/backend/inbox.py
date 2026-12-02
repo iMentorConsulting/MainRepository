@@ -55,12 +55,7 @@ def last10(phone) -> str:
     return digits[-10:]
 
 
-EMAIL_RE = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)+")
-
-
-def emails_of(value) -> list:
-    """All addresses in a free-text field ('a@x.gr | b@y.gr', 'a@x.gr, b@y.gr' …), lower-cased."""
-    return [m.lower() for m in EMAIL_RE.findall(str(value or ""))]
+from email_utils import EMAIL_RE, emails_of  # noqa: E402,F401
 
 
 def norm_email(value) -> str:
