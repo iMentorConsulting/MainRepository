@@ -37,6 +37,7 @@ from routes.cm_leads_ermis import router as cm_leads_ermis_router
 from routes.cm_dypa_hiring import router as cm_dypa_hiring_router
 from routes.cm_webhook import router_public as cm_webhook_public_router, router_admin as cm_webhook_admin_router
 from followup import router_admin as followup_admin_router, router_public as followup_public_router
+from dypa_apd import router as dypa_apd_router, router_public as dypa_apd_public_router
 from comms import router as comms_router
 from auto_messages import router as auto_messages_router
 from inbox import router as inbox_router, router_public as inbox_public_router
@@ -85,6 +86,10 @@ try:
         for _ddl in (
             "ALTER TABLE cm_users ADD COLUMN IF NOT EXISTS department VARCHAR(40)",
             "ALTER TABLE cm_auto_message_rules ADD COLUMN IF NOT EXISTS created_before TIMESTAMP",
+            "ALTER TABLE cm_case_dypa_hiring ADD COLUMN IF NOT EXISTS employee_name VARCHAR(300)",
+            "ALTER TABLE cm_case_dypa_hiring ADD COLUMN IF NOT EXISTS accountant_name VARCHAR(200)",
+            "ALTER TABLE cm_case_dypa_hiring ADD COLUMN IF NOT EXISTS accountant_email VARCHAR(200)",
+            "ALTER TABLE cm_case_dypa_hiring ADD COLUMN IF NOT EXISTS auto_apd BOOLEAN DEFAULT TRUE",
             "ALTER TABLE cm_leads ADD COLUMN IF NOT EXISTS score INTEGER",
             "ALTER TABLE cm_leads ADD COLUMN IF NOT EXISTS score_info TEXT",
             "ALTER TABLE cm_leads ADD COLUMN IF NOT EXISTS last_inbound_at TIMESTAMP",
@@ -1158,7 +1163,19 @@ def _run_pending_assignment_retry():
     except Exception as e:
         print(f"[scheduler] pending-assignment retry ERROR: {e}")
 
+def _run_dypa_apd():
+    try:
+        from database import SessionLocal as _SL
+        from dypa_apd import run_apd_requests
+        res = run_apd_requests(_SL)
+        if res.get("sent"):
+            print(f"[scheduler] ΑΠΔ requests sent: {res['sent']}")
+    except Exception as e:
+        print(f"[scheduler] ΑΠΔ requests ERROR: {e}")
+
 import datetime as _dtmod
+_scheduler.add_job(_run_dypa_apd, "interval", minutes=30, id="dypa_apd_requests",
+                   max_instances=1, coalesce=True)
 _scheduler.add_job(_run_lead_scoring, "interval", minutes=15, id="lead_scoring",
                    max_instances=1, coalesce=True,
                    next_run_time=_dtmod.datetime.now(_athens_tz) + _dtmod.timedelta(seconds=45))
@@ -1217,6 +1234,8 @@ app.include_router(cm_webhook_public_router)
 app.include_router(cm_webhook_admin_router)
 app.include_router(followup_admin_router)
 app.include_router(followup_public_router)
+app.include_router(dypa_apd_router)
+app.include_router(dypa_apd_public_router)
 app.include_router(comms_router)
 app.include_router(auto_messages_router)
 app.include_router(inbox_router)

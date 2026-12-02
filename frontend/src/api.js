@@ -120,6 +120,11 @@ export const updateAnakainizwData = (caseId, data) => api.put(`/api/cm/anakainiz
 // ΔΥΠΑ-ΠΡΟΣΛΗΨΗΣ hiring tracking
 export const getDypaHiringData = (caseId) => api.get(`/api/cm/dypa-hiring/${caseId}`).then(r => r.data)
 export const updateDypaHiringData = (caseId, data) => api.put(`/api/cm/dypa-hiring/${caseId}`, data).then(r => r.data)
+export const getApdPeriods = (caseId) => api.get(`/api/cm/dypa-apd/${caseId}`).then(r => r.data)
+export const sendApdRequest = (caseId, k) => api.post(`/api/cm/dypa-apd/${caseId}/${k}/send`).then(r => r.data)
+export const markApdReceived = (caseId, k, received = true) => api.post(`/api/cm/dypa-apd/${caseId}/${k}/received`, null, { params: { received } }).then(r => r.data)
+export const getApdSettings = () => api.get('/api/cm/dypa-apd/settings').then(r => r.data)
+export const saveApdSettings = (data) => api.put('/api/cm/dypa-apd/settings', data).then(r => r.data)
 
 // Notifications
 export const sendNotification = (caseId, data) => api.post(`/api/cm/notifications/send/${caseId}`, data).then(r => r.data)

@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import toast from 'react-hot-toast'
-import { getDypaHiringData, updateDypaHiringData } from '../api'
+import { getDypaHiringData, updateDypaHiringData, getApdPeriods, sendApdRequest, markApdReceived, saveApdSettings } from '../api'
+import { getAuth } from '../api'
 
 function Card({ title, children, className = '' }) {
   return (
@@ -25,6 +26,14 @@ const PERIOD_LABELS = ['1ο', '2ο', '3ο', '4ο', '5ο', '6ο', '7ο', '8ο', '
 export default function DypaHiringTab({ caseId }) {
   const [data, setData] = useState(null)
   const [saving, setSaving] = useState(false)
+  const [apd, setApd] = useState(null)
+  const [busyK, setBusyK] = useState(null)
+  const isAdmin = getAuth()?.user?.role === 'admin' || getAuth()?.role === 'admin'
+
+  const loadApd = useCallback(async () => {
+    try { setApd(await getApdPeriods(caseId)) } catch { /* ignore */ }
+  }, [caseId])
+  useEffect(() => { loadApd() }, [loadApd, data?.hiring_date, data?.program_duration_months])
 
   const load = useCallback(async () => {
     try {
@@ -51,6 +60,32 @@ export default function DypaHiringTab({ caseId }) {
   }
 
   if (!data) return <div className="p-6 text-sm text-gray-400">Φόρτωση...</div>
+
+  const fmtD = (iso) => iso ? iso.split('-').reverse().join('/') : ''
+  const STATE = {
+    future: ['Μελλοντικό', 'bg-gray-100 text-gray-500'],
+    waiting: ['Περιμένει την 15η', 'bg-yellow-100 text-yellow-800'],
+    due: ['Να ζητηθεί', 'bg-red-100 text-red-700'],
+    requested: ['Ζητήθηκε – αναμένεται', 'bg-blue-100 text-blue-800'],
+    received: ['Παραλήφθηκε ✓', 'bg-green-100 text-green-800'],
+  }
+  const doSend = async (p) => {
+    const again = p.send_count > 0
+    if (!confirm(`${again ? 'Επαναποστολή' : 'Αποστολή'} αιτήματος ΑΠΔ για το ${p.period_no}ο δίμηνο στο λογιστικό γραφείο${again ? '' : ' και ενημέρωση πελάτη'};`)) return
+    setBusyK(p.period_no)
+    try { const r = await sendApdRequest(caseId, p.period_no); toast.success(r.detail || 'Στάλθηκε'); loadApd() }
+    catch (e) { toast.error(e?.response?.data?.detail || 'Σφάλμα αποστολής') }
+    finally { setBusyK(null) }
+  }
+  const doMark = async (p, received) => {
+    try { await markApdReceived(caseId, p.period_no, received); loadApd() } catch { toast.error('Σφάλμα') }
+  }
+  const toggleGlobal = async () => {
+    const on = !apd?.global?.enabled
+    if (on && !confirm('Ενεργοποίηση αυτόματης αποστολής αιτημάτων ΑΠΔ για ΟΛΕΣ τις υποθέσεις ΔΥΠΑ Πρόσληψης με email λογιστή;\n\nΘα στέλνονται την 15η μετά το τέλος κάθε διμήνου (ωράριο 10–19, έως 3 αποστολές/υπενθυμίσεις).')) return
+    try { await saveApdSettings({ enabled: on }); loadApd(); toast.success(on ? 'Αυτόματη αποστολή ΕΝΕΡΓΗ' : 'Αυτόματη αποστολή ΑΝΕΝΕΡΓΗ') }
+    catch (e) { toast.error(e?.response?.data?.detail || 'Σφάλμα') }
+  }
 
   const totalSlots = (data.program_duration_months || 12) / 2
   const submitted = data.requests_submitted || 0
@@ -80,6 +115,69 @@ export default function DypaHiringTab({ caseId }) {
             onChange={e => save({ hiring_date: e.target.value || '' })}
           />
         </FieldRow>
+      </Card>
+
+      {/* Accountant + employee + ΑΠΔ requests */}
+      <Card title="Λογιστικό γραφείο & ΑΠΔ ανά δίμηνο">
+        <FieldRow label="Εργαζόμενος/-η">
+          <input className="w-full text-sm border rounded-lg px-3 py-1.5" placeholder="Ονοματεπώνυμο εργαζομένου"
+            value={data.employee_name || ''} onChange={e => setData(p => ({ ...p, employee_name: e.target.value }))}
+            onBlur={e => save({ employee_name: e.target.value })} />
+        </FieldRow>
+        <FieldRow label="Λογιστικό γραφείο">
+          <input className="w-full text-sm border rounded-lg px-3 py-1.5" placeholder="Όνομα λογιστή / γραφείου"
+            value={data.accountant_name || ''} onChange={e => setData(p => ({ ...p, accountant_name: e.target.value }))}
+            onBlur={e => save({ accountant_name: e.target.value })} />
+        </FieldRow>
+        <FieldRow label="Email λογιστικού">
+          <input type="email" className="w-full text-sm border rounded-lg px-3 py-1.5" placeholder="email@logistis.gr"
+            value={data.accountant_email || ''} onChange={e => setData(p => ({ ...p, accountant_email: e.target.value }))}
+            onBlur={e => save({ accountant_email: e.target.value })} />
+        </FieldRow>
+        <FieldRow label="Αυτόματη αποστολή">
+          <label className="text-sm flex items-center gap-2">
+            <input type="checkbox" checked={data.auto_apd !== false} onChange={e => save({ auto_apd: e.target.checked })} />
+            Στείλε αυτόματα την 15η μετά το τέλος κάθε διμήνου
+          </label>
+        </FieldRow>
+
+        {!data.hiring_date && <div className="text-xs text-orange-600 bg-orange-50 rounded-lg px-3 py-2 mt-2">Συμπληρώστε ημερομηνία πρόσληψης για να υπολογιστούν τα δίμηνα.</div>}
+        {apd?.ready && (
+          <div className="mt-3">
+            <div className="flex items-center gap-2 mb-2 text-xs">
+              <span className={`px-2 py-0.5 rounded font-semibold ${apd.global?.enabled ? 'bg-green-100 text-green-800' : 'bg-gray-200 text-gray-600'}`}>
+                Γενικός διακόπτης αυτόματης αποστολής: {apd.global?.enabled ? 'ΕΝΕΡΓΟΣ' : 'ΑΝΕΝΕΡΓΟΣ'}
+              </span>
+              {isAdmin && <button onClick={toggleGlobal} className="text-blue-600 hover:underline">{apd.global?.enabled ? 'Απενεργοποίηση' : 'Ενεργοποίηση'}</button>}
+            </div>
+            <div className="border rounded-lg divide-y">
+              {apd.periods.map(p => {
+                const [label, cls] = STATE[p.state] || ['', '']
+                return (
+                  <div key={p.period_no} className="flex flex-wrap items-center gap-2 px-3 py-2 text-xs">
+                    <div className="w-24 font-semibold">{p.period_no}ο δίμηνο</div>
+                    <div className="text-gray-500 w-44">{fmtD(p.start)} – {fmtD(p.end)}</div>
+                    <div className="text-gray-500 w-28">Αίτημα: {fmtD(p.due)}</div>
+                    <span className={`px-2 py-0.5 rounded font-semibold ${cls}`}>{label}</span>
+                    {p.send_count > 0 && <span className="text-gray-400">στάλθηκε {p.send_count}× (τελευταία {fmtD((p.last_sent_at || '').slice(0, 10))})</span>}
+                    {p.files?.length > 0 && <span className="text-green-700">📎 {p.files.length} αρχεία</span>}
+                    <div className="ml-auto flex gap-2">
+                      {p.state !== 'received' && p.state !== 'future' && (
+                        <button disabled={busyK === p.period_no} onClick={() => doSend(p)} className="px-2 py-1 rounded bg-blue-600 text-white font-semibold disabled:opacity-50">
+                          {p.send_count > 0 ? 'Επαναποστολή' : 'Αποστολή τώρα'}
+                        </button>
+                      )}
+                      {p.state === 'received'
+                        ? <button onClick={() => doMark(p, false)} className="text-gray-500 hover:underline">Αναίρεση</button>
+                        : p.state !== 'future' && <button onClick={() => doMark(p, true)} className="text-green-700 hover:underline">Σήμανση ως παραλήφθηκε</button>}
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+            <p className="text-[11px] text-gray-400 mt-2">Ο λογιστής ανεβάζει τα αρχεία από σύνδεσμο στο email (χωρίς κωδικό) ή απαντά με συνημμένα στο info@. Τα αρχεία εμφανίζονται στα Έγγραφα της υπόθεσης και το δίμηνο σημαίνεται «Παραλήφθηκε». Αν απαντήσει με email, πατήστε «Σήμανση ως παραλήφθηκε».</p>
+          </div>
+        )}
       </Card>
 
       {/* Bi-monthly requests tracker */}

@@ -16,6 +16,25 @@ class DypaHiringUpdate(BaseModel):
     requests_submitted: Optional[int] = None
     periods_paid: Optional[int] = None
     notes: Optional[str] = None
+    employee_name: Optional[str] = None
+    accountant_name: Optional[str] = None
+    accountant_email: Optional[str] = None
+    auto_apd: Optional[bool] = None
+
+
+def _out(case_id, rec):
+    return {
+        "case_id": case_id,
+        "program_duration_months": (rec.program_duration_months if rec else None) or 12,
+        "hiring_date": rec.hiring_date.isoformat() if rec and rec.hiring_date else None,
+        "requests_submitted": (rec.requests_submitted if rec else 0) or 0,
+        "periods_paid": (rec.periods_paid if rec else 0) or 0,
+        "notes": rec.notes if rec else None,
+        "employee_name": rec.employee_name if rec else None,
+        "accountant_name": rec.accountant_name if rec else None,
+        "accountant_email": rec.accountant_email if rec else None,
+        "auto_apd": True if (not rec or rec.auto_apd is None) else bool(rec.auto_apd),
+    }
 
 
 def _get_or_create(case_id: int, db: Session) -> CMCaseDypaHiring:
@@ -33,23 +52,7 @@ def get_dypa_hiring(case_id: int, db: Session = Depends(get_db), user=Depends(ge
     if not case:
         raise HTTPException(status_code=404, detail="Case not found")
     rec = db.query(CMCaseDypaHiring).filter(CMCaseDypaHiring.case_id == case_id).first()
-    if not rec:
-        return {
-            "case_id": case_id,
-            "program_duration_months": 12,
-            "hiring_date": None,
-            "requests_submitted": 0,
-            "periods_paid": 0,
-            "notes": None,
-        }
-    return {
-        "case_id": case_id,
-        "program_duration_months": rec.program_duration_months or 12,
-        "hiring_date": rec.hiring_date.isoformat() if rec.hiring_date else None,
-        "requests_submitted": rec.requests_submitted or 0,
-        "periods_paid": rec.periods_paid or 0,
-        "notes": rec.notes,
-    }
+    return _out(case_id, rec)
 
 
 @router.put("/{case_id}")
@@ -87,15 +90,16 @@ def update_dypa_hiring(case_id: int, data: DypaHiringUpdate, db: Session = Depen
 
     if data.notes is not None:
         rec.notes = data.notes
+    for f in ("employee_name", "accountant_name", "accountant_email"):
+        v = getattr(data, f)
+        if v is not None:
+            setattr(rec, f, v.strip() or None)
+    if data.accountant_email and "@" not in data.accountant_email:
+        raise HTTPException(status_code=400, detail="Μη έγκυρο email λογιστικού")
+    if data.auto_apd is not None:
+        rec.auto_apd = data.auto_apd
 
     rec.updated_at = datetime.utcnow()
     db.commit()
     db.refresh(rec)
-    return {
-        "case_id": case_id,
-        "program_duration_months": rec.program_duration_months,
-        "hiring_date": rec.hiring_date.isoformat() if rec.hiring_date else None,
-        "requests_submitted": rec.requests_submitted,
-        "periods_paid": rec.periods_paid,
-        "notes": rec.notes,
-    }
+    return _out(case_id, rec)

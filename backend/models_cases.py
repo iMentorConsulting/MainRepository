@@ -785,10 +785,33 @@ class CMCaseDypaHiring(Base):
     periods_paid = Column(Integer, default=0)               # how many bi-monthly periods paid by DYPA
     notes = Column(Text, nullable=True)
 
+    # ΑΠΔ requests to the accountant
+    employee_name = Column(String(300), nullable=True)      # hired employee(s)
+    accountant_name = Column(String(200), nullable=True)
+    accountant_email = Column(String(200), nullable=True)
+    auto_apd = Column(Boolean, default=True)                 # per-case switch (global switch also needed)
+
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow)
 
     case = relationship("CMCase", back_populates="dypa_hiring")
+
+
+class CMDypaApdRequest(Base):
+    """One request per bi-monthly period for the accountant's analytic ΑΠΔ + submission receipts."""
+    __tablename__ = "cm_dypa_apd_requests"
+    __table_args__ = (UniqueConstraint("case_id", "period_no", name="uq_dypa_apd_case_period"),)
+
+    id = Column(Integer, primary_key=True)
+    case_id = Column(Integer, ForeignKey("cm_cases.id"), nullable=False, index=True)
+    period_no = Column(Integer, nullable=False)
+    status = Column(String(20), default="pending")           # pending | received
+    first_sent_at = Column(DateTime, nullable=True)
+    last_sent_at = Column(DateTime, nullable=True)
+    send_count = Column(Integer, default=0)
+    received_at = Column(DateTime, nullable=True)
+    received_via = Column(String(20), nullable=True)         # upload | manual
+    created_at = Column(DateTime, default=datetime.utcnow)
 
 
 class FinancePayment(Base):
