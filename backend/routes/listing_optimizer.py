@@ -817,14 +817,25 @@ def run_optimizer(db_factory, tenant: str):
         tomorrow = date.today() + timedelta(days=1)
         # Ranges to examine: the host's own periods (e.g. Easter, August) or the rolling horizon
         ranges = []
-        for p in cfg.get("analysis_periods") or []:
+        periods_cfg = cfg.get("analysis_periods") or []
+        for p in periods_cfg:
+            name = (p.get("label") or "").strip() or "χωρίς όνομα"
             try:
-                a, b = date.fromisoformat(p["from"]), date.fromisoformat(p["to"]) + timedelta(days=1)
+                a0, last = date.fromisoformat(p["from"]), date.fromisoformat(p["to"])
             except (KeyError, TypeError, ValueError):
+                log(f"Περίοδος «{name}»: λείπουν ή είναι λάθος οι ημερομηνίες — παραλείπεται")
                 continue
-            a = max(a, tomorrow)
-            if b - a >= timedelta(days=1):
-                ranges.append((a, b, (p.get("label") or "").strip() or f"{a:%d/%m}–{b - timedelta(days=1):%d/%m}"))
+            if last < a0:
+                log(f"Περίοδος «{name}»: το «Έως» ({last:%d/%m/%Y}) είναι πριν το «Από» ({a0:%d/%m/%Y}) — παραλείπεται")
+                continue
+            if last < tomorrow:
+                log(f"Περίοδος «{name}» ({a0:%d/%m/%Y}–{last:%d/%m/%Y}) έχει περάσει — παραλείπεται")
+                continue
+            a, b = max(a0, tomorrow), last + timedelta(days=1)
+            ranges.append((a, b, (p.get("label") or "").strip() or f"{a:%d/%m}–{last:%d/%m}"))
+        if periods_cfg and not ranges:
+            # Never silently search other dates than the ones the host chose
+            raise RuntimeError("Καμία έγκυρη περίοδος ανάλυσης — διορθώστε τις περιόδους στις Ρυθμίσεις")
         if not ranges:
             ranges = [(tomorrow, tomorrow + timedelta(days=int(cfg.get("lookahead_days", 60))), None)]
 
@@ -1086,6 +1097,10 @@ def put_config(data: ConfigIn, db: Session = Depends(get_db), tenant: str = Depe
     cfg["max_usd_per_run"] = max(0.05, min(cfg["max_usd_per_run"], 20))
     cfg["run_timeout_sec"] = max(60, min(cfg["run_timeout_sec"], 900))
     cfg["platforms"] = [p for p in cfg["platforms"] if p in ("airbnb", "booking")]
+    for p in cfg.get("analysis_periods") or []:
+        if p.get("from") and p.get("to") and p["to"] < p["from"]:
+            raise HTTPException(400, f"Περίοδος «{(p.get('label') or '').strip() or p['from']}»: "
+                                     f"το «Έως» είναι πριν το «Από»")
     _save_config(db, tenant, cfg)
     return {"ok": True}
 

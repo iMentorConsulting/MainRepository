@@ -171,6 +171,8 @@ export default function ListingOptimizer() {
   const setU = (uid, k, v) => setCfg(c => ({ ...c, units: { ...c.units, [uid]: { ...(c.units?.[uid] || {}), [k]: v } } }))
 
   async function save() {
+    const bad = (cfg.analysis_periods || []).find(p => p.from && p.to && p.to < p.from)
+    if (bad) { toast.error(`Περίοδος «${bad.label || bad.from}»: το «Έως» είναι πριν το «Από»`); return }
     setSaving(true)
     try {
       const { apify_configured, ai_configured, ...data } = cfg
@@ -346,10 +348,15 @@ export default function ListingOptimizer() {
                 {(cfg.analysis_periods || []).map((p, i) => (
                   <div key={i} className="flex flex-wrap items-end gap-2">
                     <div><label className="label">Από</label><input type="date" className="input py-1 text-sm" value={p.from || ''} onChange={e => updPeriod(i, 'from', e.target.value)} /></div>
-                    <div><label className="label">Έως (τελευταία νύχτα)</label><input type="date" className="input py-1 text-sm" value={p.to || ''} onChange={e => updPeriod(i, 'to', e.target.value)} /></div>
+                    <div><label className="label">Έως (τελευταία νύχτα)</label><input type="date" min={p.from || undefined}
+                      className={`input py-1 text-sm ${p.from && p.to && p.to < p.from ? 'border-red-400 bg-red-50' : ''}`}
+                      value={p.to || ''} onChange={e => updPeriod(i, 'to', e.target.value)} /></div>
                     <div className="flex-1 min-w-[140px]"><label className="label">Όνομα</label><input className="input py-1 text-sm" placeholder="π.χ. Πάσχα 2027" value={p.label || ''} onChange={e => updPeriod(i, 'label', e.target.value)} /></div>
                     <button type="button" title="Διαγραφή" className="p-2 text-gray-400 hover:text-red-600"
                       onClick={() => setPeriods(cfg.analysis_periods.filter((_, j) => j !== i))}><XMarkIcon className="w-4 h-4" /></button>
+                    {p.from && p.to && p.to < p.from && (
+                      <p className="basis-full text-xs text-red-600">Το «Έως» ({p.to.split('-').reverse().join('/')}) είναι πριν το «Από» — διορθώστε την ημερομηνία.</p>
+                    )}
                   </div>
                 ))}
               </div>
