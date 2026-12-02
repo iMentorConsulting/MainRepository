@@ -575,6 +575,8 @@ def _detect_prog(status, service_type):
     st = (service_type or '').upper()
     if 'ΜΙΚΡΟ' in st:
         return 'ΜΙΚΡΟΠΙΣΤΩΣΕΙΣ'
+    if 'ΠΡΟΣΛΗΨ' in st and 'LEADER' not in st:
+        return 'ΔΥΠΑ-ΠΡΟΣΛΗΨΗΣ'
     if 'ΔΥΠΑ' in st or 'ΟΑΕΔ' in st:
         return 'ΔΥΠΑ'
     if 'ΑΝΑΚΑΙΝ' in st:
@@ -630,7 +632,9 @@ with SessionLocal() as _db:
         if _c.status in _OSM:
             _c.status = _OSM[_c.status]
         _correct = _detect_prog(_c.status, _c.service_type)
-        if _c.program_category and _c.program_category not in (None, 'ΕΣΠΑ', 'LEADER') and _correct == 'ΕΣΠΑ':
+        # Never override a program that is already set (it may be a deliberate manual assignment
+        # from Εισαγωγή → «Ανάθεση Pipeline ανά Τύπο Υπηρεσίας»); only fill in missing ones.
+        if _c.program_category:
             _correct = _c.program_category
         if _c.program_category != _correct:
             _c.program_category = _correct
