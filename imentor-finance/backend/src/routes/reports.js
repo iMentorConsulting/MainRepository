@@ -195,6 +195,97 @@ router.get('/monthly-by-category', async (req, res) => {
   }
 });
 
+// Source/Referral breakdown with optional filters
+// Query params: year (required), months (csv), service_types (csv), categories (csv)
+router.get('/by-source', async (req, res) => {
+  try {
+    const yearList  = (req.query.years || req.query.year || '').toString().split(',').map(s => s.trim()).filter(Boolean);
+    if (!yearList.length) return res.status(400).json({ error: 'Απαιτείται year' });
+
+    const monthList  = (req.query.months || '').split(',').map(s => s.trim()).filter(Boolean);
+    const svcFilter  = (req.query.service_types || '').split(',').map(s => s.trim()).filter(Boolean);
+    const catFilter  = (req.query.categories    || '').split(',').map(s => s.trim()).filter(Boolean);
+
+    const { condition: dateCond, replacements: dateRep } = sqlDateCond(req.query, 'i.sale_date');
+    const replacements = { ...dateRep };
+    const extraClauses = [];
+
+    if (svcFilter.length) {
+      const ph = svcFilter.map((_, idx) => `:sv${idx}`).join(',');
+      svcFilter.forEach((v, idx) => { replacements[`sv${idx}`] = v; });
+      extraClauses.push(`i.service_type IN (${ph})`);
+    }
+    if (catFilter.length) {
+      const ph = catFilter.map((_, idx) => `:cat${idx}`).join(',');
+      catFilter.forEach((v, idx) => { replacements[`cat${idx}`] = v; });
+      extraClauses.push(`COALESCE(l.category, 'Άλλα') IN (${ph})`);
+    }
+
+    const whereExtra = extraClauses.length ? 'AND ' + extraClauses.join(' AND ') : '';
+
+    // Per-source totals
+    const sourceRows = await sequelize.query(`
+      SELECT
+        COALESCE(NULLIF(TRIM(i.source_referral), ''), 'Άγνωστη') AS source,
+        COALESCE(SUM(i.amount_collected), 0) AS total,
+        COUNT(*) AS count
+      FROM income i
+      LEFT JOIN list_items l ON l.list_type = 'ΕΙΔΟΣ_ΥΠΗΡΕΣΙΑΣ' AND l.value = i.service_type
+      WHERE ${dateCond} AND i.amount_collected IS NOT NULL ${whereExtra}
+      GROUP BY source
+      ORDER BY total DESC
+    `, { replacements, type: QueryTypes.SELECT });
+
+    // Monthly breakdown per source (for trend chart)
+    const trendRows = await sequelize.query(`
+      SELECT
+        TO_CHAR(i.sale_date, 'YYYY-MM') AS period,
+        EXTRACT(YEAR FROM i.sale_date)::int AS year,
+        EXTRACT(MONTH FROM i.sale_date)::int AS month,
+        COALESCE(NULLIF(TRIM(i.source_referral), ''), 'Άγνωστη') AS source,
+        COALESCE(SUM(i.amount_collected), 0) AS total,
+        COUNT(*) AS count
+      FROM income i
+      LEFT JOIN list_items l ON l.list_type = 'ΕΙΔΟΣ_ΥΠΗΡΕΣΙΑΣ' AND l.value = i.service_type
+      WHERE ${dateCond} AND i.amount_collected IS NOT NULL ${whereExtra}
+      GROUP BY period, year, month, source
+      ORDER BY period, total DESC
+    `, { replacements, type: QueryTypes.SELECT });
+
+    // Build month-by-month pivot for trend chart
+    const MONTH_NAMES = ['Ιαν','Φεβ','Μάρ','Απρ','Μάι','Ιούν','Ιούλ','Αύγ','Σεπ','Οκτ','Νοε','Δεκ'];
+    const sources = [...new Set(sourceRows.map(r => r.source))];
+
+    // Collect all periods in range
+    const periods = [...new Set(trendRows.map(r => r.period))].sort();
+    const trend = periods.map(period => {
+      const [y, m] = period.split('-');
+      const entry = { period, name: MONTH_NAMES[parseInt(m) - 1] + ' ' + y };
+      for (const src of sources) {
+        const row = trendRows.find(r => r.period === period && r.source === src);
+        entry[src] = parseFloat(row?.total || 0);
+      }
+      return entry;
+    });
+
+    const grandTotal = sourceRows.reduce((s, r) => s + parseFloat(r.total || 0), 0);
+
+    res.json({
+      sources: sourceRows.map(r => ({
+        source: r.source,
+        total: parseFloat(r.total),
+        count: parseInt(r.count),
+        pct: grandTotal > 0 ? parseFloat(((parseFloat(r.total) / grandTotal) * 100).toFixed(1)) : 0,
+      })),
+      trend,
+      sources_list: sources,
+      grand_total: grandTotal,
+    });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
 // By service type
 router.get('/by-service', async (req, res) => {
   try {
