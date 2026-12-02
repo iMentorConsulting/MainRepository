@@ -74,10 +74,31 @@ def add_months(d: date, n: int) -> date:
     return date(y, m, min(d.day, calendar.monthrange(y, m)[1]))
 
 
-def period_bounds(hiring: date, k: int) -> tuple[date, date]:
-    start = add_months(hiring, 2 * (k - 1))
-    end = add_months(hiring, 2 * k) - timedelta(days=1)
-    return start, end
+def month_end(d: date) -> date:
+    return date(d.year, d.month, calendar.monthrange(d.year, d.month)[1])
+
+
+def program_end(hiring: date, months: int) -> date:
+    return add_months(hiring, months) - timedelta(days=1)
+
+
+def build_periods(hiring: date, months: int = 12) -> list[tuple[date, date]]:
+    """Bi-monthly periods aligned to calendar months (ΑΠΔ are submitted per month).
+
+    Hire 19/12/2025 → 19/12–31/01, 01/02–31/03, 01/04–31/05, … (last one capped at programme end).
+    Hire on the 1st → 01/12–31/01, 01/02–31/03, …"""
+    out, start, k = [], hiring, 1
+    stop = program_end(hiring, months)
+    while start <= stop and k <= 12:
+        anchor = (add_months(hiring, 2 * k) if hiring.day == 1 else add_months(hiring, 2 * k - 1)) - timedelta(days=1)
+        end = min(month_end(anchor), stop)
+        out.append((start, end))
+        start, k = end + timedelta(days=1), k + 1
+    return out
+
+
+def period_bounds(hiring: date, k: int, months: int = 12) -> tuple[date, date]:
+    return build_periods(hiring, months)[k - 1]
 
 
 def due_date(end: date) -> date:
@@ -94,7 +115,11 @@ def _fmt(d: date) -> str:
 
 
 def _n_periods(rec: CMCaseDypaHiring) -> int:
-    return (rec.program_duration_months or 12) // 2
+    return len(build_periods(rec.hiring_date, rec.program_duration_months or 12)) if rec.hiring_date else 0
+
+
+def _bounds(rec: CMCaseDypaHiring, k: int) -> tuple[date, date]:
+    return period_bounds(rec.hiring_date, k, rec.program_duration_months or 12)
 
 
 # ── signed public link ───────────────────────────────────────────────────────
@@ -138,7 +163,7 @@ def _details_block(case, rec, k, start, end) -> str:
 
 
 def build_accountant_email(case, rec, k, reminder: bool) -> tuple[str, str]:
-    start, end = period_bounds(rec.hiring_date, k)
+    start, end = _bounds(rec, k)
     link = upload_url(case.id, k)
     who = html.escape(rec.accountant_name or "")
     greet = f"Αγαπητέ/ή {who}," if who else "Αγαπητοί συνεργάτες,"
@@ -161,7 +186,7 @@ def build_accountant_email(case, rec, k, reminder: bool) -> tuple[str, str]:
 
 
 def build_client_email(case, rec, k) -> tuple[str, str]:
-    start, end = period_bounds(rec.hiring_date, k)
+    start, end = _bounds(rec, k)
     acc = html.escape(rec.accountant_name or "το λογιστικό σας γραφείο")
     subj = f"ΔΥΠΑ – Ολοκληρώθηκε το {k}ο δίμηνο – {case.client_name}"
     inner = f"""<p>Αγαπητέ/ή πελάτη,</p>
@@ -248,7 +273,7 @@ def run_apd_requests(session_factory) -> dict:
             if not case or case.program_category != PROGRAM or _is_final(case):
                 continue
             for k in range(1, _n_periods(rec) + 1):
-                _, end = period_bounds(rec.hiring_date, k)
+                _, end = _bounds(rec, k)
                 due = due_date(end)
                 if today < due or (today - due).days > st["max_late_days"]:
                     continue
@@ -280,7 +305,7 @@ class ApdSettings(BaseModel):
 
 
 def _status_of(rec, req, k, today) -> dict:
-    start, end = period_bounds(rec.hiring_date, k)
+    start, end = _bounds(rec, k)
     due = due_date(end)
     if req and req.status == "received":
         state = "received"
@@ -380,7 +405,7 @@ def _load_public(db: Session, case_id: int, k: int, sig: str):
 @router_public.get("/{case_id}/{k}/{sig}", response_class=HTMLResponse)
 def public_form(case_id: int, k: int, sig: str, db: Session = Depends(get_db)):
     case, rec = _load_public(db, case_id, k, sig)
-    start, end = period_bounds(rec.hiring_date, k)
+    start, end = _bounds(rec, k)
     return _page(
         f'<h2 style="margin:0 0 8px;font-size:18px;">Αναλυτικές ΑΠΔ – {k}ο δίμηνο</h2>'
         f'<p style="margin:0 0 14px;color:#4b5563;font-size:14px;">Πελάτης: <b>{html.escape(case.client_name or "")}</b><br>'
