@@ -201,6 +201,7 @@ def list_bookings_for_calendar(
         guest = ""
         if b.customer:
             guest = f"{b.customer.first_name} {b.customer.last_name}".strip()
+        nights = (b.check_out - b.check_in).days
         cur = max(b.check_in, d_from)
         end = min(b.check_out, d_to + timedelta(days=1))
         while cur < end:
@@ -210,6 +211,8 @@ def list_bookings_for_calendar(
                 "channel": b.channel or "",
                 "check_in": b.check_in.isoformat(),
                 "check_out": b.check_out.isoformat(),
+                "guests": b.guests,
+                "price_per_night": round(b.total_price / nights, 2) if b.total_price and nights else None,
             }
             cur += timedelta(days=1)
     return result

@@ -63,6 +63,14 @@ function DayCell({ day, year, month, rule, booking, onClick }) {
           <span className="text-[9px] font-bold text-slate-300 uppercase tracking-wide block leading-none truncate">
             {booking.guest || booking.channel || 'Booked'}
           </span>
+          {(booking.price_per_night || booking.guests > 0) && (
+            <span className="text-[10px] text-slate-200 block leading-none whitespace-nowrap tabular-nums"
+              title={`${booking.guests || 0} άτομα · €${booking.price_per_night ?? '—'} ανά νύχτα`}>
+              {booking.price_per_night ? `€${Math.round(booking.price_per_night)}/ν` : ''}
+              {booking.price_per_night && booking.guests > 0 ? ' · ' : ''}
+              {booking.guests > 0 ? `${booking.guests} 👤` : ''}
+            </span>
+          )}
         </div>
       )}
       {!isBooked && rule && (
