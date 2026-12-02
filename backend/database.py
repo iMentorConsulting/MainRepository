@@ -13,6 +13,7 @@ if DATABASE_URL.startswith("postgres://"):
 engine = create_engine(
     DATABASE_URL,
     connect_args={"check_same_thread": False} if "sqlite" in DATABASE_URL else {},
+    **({} if "sqlite" in DATABASE_URL else {"pool_size": 15, "max_overflow": 25, "pool_pre_ping": True, "pool_recycle": 1800}),
 )
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()

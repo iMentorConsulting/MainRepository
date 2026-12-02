@@ -402,6 +402,8 @@ export default function Cases() {
   const [livePipelines, setLivePipelines] = useState(null)
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
+  const [searchQ, setSearchQ] = useState('')   // debounced τιμή που στέλνεται στον server
+  const loadSeq = useRef(0)
   const [selectedIds, setSelectedIds] = useState(new Set())
   const [bulkDeleting, setBulkDeleting] = useState(false)
   const [merging, setMerging] = useState(false)
@@ -448,21 +450,28 @@ export default function Cases() {
     return true
   })
 
+  useEffect(() => {
+    const t = setTimeout(() => setSearchQ(search.trim()), 400)
+    return () => clearTimeout(t)
+  }, [search])
+
   const load = useCallback(async () => {
+    const seq = ++loadSeq.current
     setLoading(true)
     try {
       const params = {}
-      if (search) params.search = search
+      if (searchQ) params.search = searchQ
       if (filters.deadline_alert) params.deadline_alert = true
       if (filters.programs.length) {
         params.program_categories = filters.programs.join(',')
       } else if (filters.exclude_anakainizw) {
         params.program_categories = NON_ANA_PROGRAMS.join(',')
       }
-      setAllCases(await getCases(params))
-    } catch { toast.error('Σφάλμα φόρτωσης') }
-    finally { setLoading(false) }
-  }, [search, filters.deadline_alert, filters.programs, filters.exclude_anakainizw])
+      const res = await getCases(params)
+      if (seq === loadSeq.current) setAllCases(res)   // αγνόηση παλιών απαντήσεων
+    } catch { if (seq === loadSeq.current) toast.error('Σφάλμα φόρτωσης', { id: 'cases-load-error' }) }
+    finally { if (seq === loadSeq.current) setLoading(false) }
+  }, [searchQ, filters.deadline_alert, filters.programs, filters.exclude_anakainizw])
 
   useEffect(() => { load(); setSelectedIds(new Set()) }, [load])
   useEffect(() => { getUsers().then(setAgents).catch(() => {}) }, [])
