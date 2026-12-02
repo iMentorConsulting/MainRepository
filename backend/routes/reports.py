@@ -3,6 +3,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import func
 from database import get_db
 from models import Booking, Unit, Expense, Loan
+import expense_alloc as _alloc
 from auth_utils import get_tenant
 from typing import Optional
 from datetime import date, timedelta
@@ -148,21 +149,19 @@ def occupancy_report(
         })
 
     # --- Per-unit expense and loan attribution ---
-    all_expenses = db.query(Expense).filter(
-        Expense.tenant == tenant,
-        Expense.date >= from_date,
-        Expense.date <= to_date,
-    ).all()
+    all_expenses = _alloc.overlapping(db.query(Expense).filter(Expense.tenant == tenant), Expense,
+                                      from_date, to_date).all()
     exp_by_unit: dict = {}
     exp_by_type: dict = {}
     exp_unassigned = 0.0
     for e in all_expenses:
+        amt = _alloc.share(e, from_date, to_date)  # only the part relating to the report period
         if e.unit_id:
-            exp_by_unit[e.unit_id] = exp_by_unit.get(e.unit_id, 0.0) + e.amount
+            exp_by_unit[e.unit_id] = exp_by_unit.get(e.unit_id, 0.0) + amt
         elif e.unit_type:
-            exp_by_type[e.unit_type] = exp_by_type.get(e.unit_type, 0.0) + e.amount
+            exp_by_type[e.unit_type] = exp_by_type.get(e.unit_type, 0.0) + amt
         else:
-            exp_unassigned += e.amount
+            exp_unassigned += amt
 
     all_loans = db.query(Loan).filter(Loan.tenant == tenant).all()
     loans_by_unit: dict = {}
@@ -361,26 +360,22 @@ def financial_report(
         data.append(g)
 
     # Include expense totals per period
-    expenses = db.query(Expense).filter(
-        Expense.tenant == tenant,
-        Expense.date >= from_date,
-        Expense.date < to_date,
-    ).all()
+    last_day = to_date - timedelta(days=1)
+    expenses = _alloc.overlapping(db.query(Expense).filter(Expense.tenant == tenant), Expense,
+                                  from_date, last_day).all()
+    key_fn = ((lambda d: d.strftime("%Y-%m")) if group_by == "month"
+              else (lambda d: d.strftime("%Y-W%W")) if group_by == "week" else (lambda d: "all"))
     exp_groups: dict = {}
-    for e in expenses:
-        if group_by == "month":
-            key = e.date.strftime("%Y-%m")
-        elif group_by == "week":
-            key = e.date.strftime("%Y-W%W")
-        else:
-            key = "all"
-        exp_groups[key] = round(exp_groups.get(key, 0.0) + e.amount, 2)
+    for e in expenses:  # spread over the days the expense relates to
+        for key, amt in _alloc.by_key(e, from_date, last_day, key_fn).items():
+            exp_groups[key] = exp_groups.get(key, 0.0) + amt
+    exp_groups = {k: round(v, 2) for k, v in exp_groups.items()}
 
     for g in data:
         g["total_expenses"] = exp_groups.get(g["key"], 0.0)
         g["profit"] = round(g["net_revenue"] - g["total_expenses"], 2)
 
-    total_expenses = round(sum(e.amount for e in expenses), 2)
+    total_expenses = round(sum(exp_groups.values()), 2)
     total_net = round(sum(g["net_revenue"] for g in data), 2)
     units_q = db.query(Unit).filter(Unit.tenant == tenant, Unit.is_active == True)
     if unit_ids:

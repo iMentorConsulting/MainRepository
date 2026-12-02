@@ -127,7 +127,19 @@ const EMPTY = {
   amount: '',
   unit_id: '',
   unit_type: '',
+  period_from: '',
+  period_to: '',
   notes: '',
+}
+
+// Period an expense relates to (e.g. an August bill issued in October)
+const lastDayOf = (ym) => { const [y, m] = ym.split('-').map(Number); return `${ym}-${String(new Date(y, m, 0).getDate()).padStart(2, '0')}` }
+const isWholeMonth = (from, to) => !!from && from.endsWith('-01') && to === lastDayOf(from.slice(0, 7))
+const dm = (iso) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`
+export function periodLabel(e) {
+  if (!e.period_from || !e.period_to) return null
+  if (isWholeMonth(e.period_from, e.period_to)) return `${e.period_from.slice(5, 7)}-${e.period_from.slice(0, 4)}`
+  return `${dm(e.period_from)}–${dm(e.period_to)}/${e.period_to.slice(2, 4)}`
 }
 
 function fmt(n) {
@@ -193,7 +205,9 @@ function BulkAssignModal({ units, unitTypes, onClose, onDone }) {
 }
 
 function ExpenseModal({ categories, units, unitTypes, editing, onClose, onSaved }) {
-  const [form, setForm] = useState(editing ? { ...editing } : { ...EMPTY })
+  const [form, setForm] = useState(editing ? { ...EMPTY, ...editing, period_from: editing.period_from || '', period_to: editing.period_to || '' } : { ...EMPTY })
+  const [periodMode, setPeriodMode] = useState(
+    !editing?.period_from ? 'none' : isWholeMonth(editing.period_from, editing.period_to) ? 'month' : 'range')
   const [saving, setSaving] = useState(false)
   const [customCat, setCustomCat] = useState(false)
 
@@ -214,6 +228,13 @@ function ExpenseModal({ categories, units, unitTypes, editing, onClose, onSaved 
         unit_type: form.unit_type || null,
         vendor: form.vendor || null,
         notes: form.notes || null,
+        period_from: periodMode !== 'none' && form.period_from ? form.period_from : null,
+        period_to: periodMode !== 'none' && form.period_to ? form.period_to : null,
+      }
+      if (periodMode !== 'none' && (!payload.period_from || !payload.period_to)) {
+        toast.error('Συμπληρώστε την περίοδο που αφορά το έξοδο')
+        setSaving(false)
+        return
       }
       if (editing?.id) {
         await updateExpense(editing.id, payload)
@@ -223,8 +244,8 @@ function ExpenseModal({ categories, units, unitTypes, editing, onClose, onSaved 
         toast.success('Προστέθηκε')
       }
       onSaved()
-    } catch {
-      toast.error('Σφάλμα αποθήκευσης')
+    } catch (err) {
+      toast.error(err.response?.data?.detail || 'Σφάλμα αποθήκευσης')
     } finally {
       setSaving(false)
     }
@@ -240,7 +261,7 @@ function ExpenseModal({ categories, units, unitTypes, editing, onClose, onSaved 
         <form onSubmit={handleSubmit} className="p-5 space-y-4">
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="label">Ημερομηνία *</label>
+              <label className="label">Ημ. έκδοσης *</label>
               <input className="input" type="date" value={form.date} onChange={e => set('date', e.target.value)} required />
             </div>
             <div>
@@ -248,6 +269,33 @@ function ExpenseModal({ categories, units, unitTypes, editing, onClose, onSaved 
               <input className="input" type="number" step="0.01" min="0" placeholder="0.00"
                 value={form.amount} onChange={e => set('amount', e.target.value)} required />
             </div>
+          </div>
+
+          <div className="rounded-lg border border-gray-200 bg-gray-50/60 p-3 space-y-2">
+            <label className="label mb-0">Περίοδος που αφορά</label>
+            <div className="flex gap-1 bg-white border border-gray-200 rounded-lg p-0.5 w-fit">
+              {[['none', 'Ημ. έκδοσης'], ['month', 'Μήνας'], ['range', 'Από – έως']].map(([v, l]) => (
+                <button key={v} type="button" onClick={() => setPeriodMode(v)}
+                  className={`px-3 py-1 rounded-md text-xs font-medium ${periodMode === v ? 'bg-blue-600 text-white' : 'text-gray-600 hover:bg-gray-100'}`}>{l}</button>
+              ))}
+            </div>
+            {periodMode === 'month' && (
+              <input className="input w-auto" type="month" value={form.period_from ? form.period_from.slice(0, 7) : ''}
+                onChange={e => e.target.value
+                  ? setForm(f => ({ ...f, period_from: `${e.target.value}-01`, period_to: lastDayOf(e.target.value) }))
+                  : setForm(f => ({ ...f, period_from: '', period_to: '' }))} />
+            )}
+            {periodMode === 'range' && (
+              <div className="grid grid-cols-2 gap-2">
+                <input className="input" type="date" value={form.period_from} onChange={e => set('period_from', e.target.value)} />
+                <input className="input" type="date" value={form.period_to} min={form.period_from || undefined} onChange={e => set('period_to', e.target.value)} />
+              </div>
+            )}
+            <p className="text-[11px] text-gray-500">
+              {periodMode === 'none'
+                ? 'Το έξοδο μετράει στον μήνα έκδοσης.'
+                : 'Στις αναφορές το έξοδο μετράει στην περίοδο που αφορά· αν καλύπτει δύο μήνες, μοιράζεται ανάλογα με τις ημέρες.'}
+            </p>
           </div>
 
           <div>
@@ -279,7 +327,7 @@ function ExpenseModal({ categories, units, unitTypes, editing, onClose, onSaved 
           </div>
 
           <div>
-            <label className="label">Αφορά (προαιρετικό)</label>
+            <label className="label">Μονάδα (προαιρετικό)</label>
             <div className="grid grid-cols-2 gap-2">
               <select className="input" value={form.unit_id} onChange={e => { set('unit_id', e.target.value); set('unit_type', '') }}>
                 <option value="">Συγκεκριμένη μονάδα</option>
@@ -322,6 +370,8 @@ export default function Expenses() {
   const [unitTypes, setUnitTypes] = useState([])
   const [loading, setLoading] = useState(true)
   const [filterMode, setFilterMode] = useState('month') // 'month' | 'year' | 'all'
+  // issue: by issue date · period: by the period each expense relates to (bills split by days)
+  const [basis, setBasis] = useState('issue')
 
   const [filterMonth, setFilterMonth] = useState(defaultMonth)
   const [filterYear, setFilterYear] = useState(now.getFullYear())
@@ -352,13 +402,17 @@ export default function Expenses() {
       }
       if (filterCat) params.category = filterCat
       if (filterVendor) params.vendor = filterVendor
+      if (basis === 'period' && filterMode !== 'all') params.basis = 'period'
       if (filterUnit) {
         const uid = parseInt(filterUnit)
         if (isNaN(uid)) params.unit_type = filterUnit
         else params.unit_id = uid
       }
       const r = await getExpenses(params)
-      setExpenses(r.data.expenses)
+      // By period: each row counts only its part relating to the shown month/year (full amount kept for editing)
+      setExpenses(r.data.basis === 'period'
+        ? r.data.expenses.map(x => ({ ...x, full_amount: x.amount, amount: x.allocated }))
+        : r.data.expenses)
       setTotal(r.data.total)
     } finally {
       setLoading(false)
@@ -380,7 +434,7 @@ export default function Expenses() {
     else { setSortKey(key); setSortDir('asc') }
   }
 
-  useEffect(() => { load() }, [filterMonth, filterYear, filterCat, filterUnit, filterVendor, filterMode])
+  useEffect(() => { load() }, [filterMonth, filterYear, filterCat, filterUnit, filterVendor, filterMode, basis])
 
   const handleDownloadTemplate = async () => {
     try {
@@ -457,14 +511,15 @@ export default function Expenses() {
     }
     const map = {}
     sortedExpenses.forEach(e => {
-      const key = e.date.slice(0, 7)
-      if (!map[key]) map[key] = { key, label: e.month_year, items: [] }
+      const pk = basis === 'period' && e.by_month ? Object.keys(e.by_month).sort()[0] : null
+      const key = pk || e.date.slice(0, 7)
+      if (!map[key]) map[key] = { key, label: pk ? `${pk.slice(5, 7)} - ${pk.slice(0, 4)}` : e.month_year, items: [] }
       map[key].items.push(e)
     })
     return Object.values(map).sort((a, b) =>
       sortDir === 'asc' ? a.key.localeCompare(b.key) : b.key.localeCompare(a.key)
     )
-  }, [sortedExpenses, sortKey, sortDir])
+  }, [sortedExpenses, sortKey, sortDir, basis])
 
   const unitLabel = (e) => {
     if (e.unit_id) {
@@ -520,6 +575,13 @@ export default function Expenses() {
           ))}
         </div>
         {filterMode === 'month' && <MonthYearPicker value={filterMonth} onChange={setFilterMonth} />}
+        {filterMode !== 'all' && (
+          <select className="input w-auto text-sm" value={basis} onChange={e => setBasis(e.target.value)}
+            title="Πώς μετράει ένας λογαριασμός που εκδόθηκε σε άλλον μήνα από αυτόν που αφορά">
+            <option value="issue">Κατά ημ. έκδοσης</option>
+            <option value="period">Κατά περίοδο που αφορά</option>
+          </select>
+        )}
         {filterMode === 'year' && <YearPicker value={filterYear} onChange={setFilterYear} />}
         <select className="input w-auto text-sm" value={filterCat} onChange={e => setFilterCat(e.target.value)}>
           <option value="">Όλες οι κατηγορίες</option>
@@ -592,7 +654,7 @@ export default function Expenses() {
                 <tr className="border-b bg-gray-50 text-xs text-gray-700 uppercase select-none">
                   {[
                     { key: 'date', label: 'Ημ/νία', cls: 'w-24' },
-                    { key: null,   label: 'Μ-Ε',    cls: 'w-20' },
+                    { key: null,   label: 'Αφορά',  cls: 'w-24' },
                     { key: 'item', label: 'Περιγραφή', cls: '' },
                     { key: 'category', label: 'Κατηγορία', cls: 'w-40' },
                     { key: 'vendor',   label: 'Προμηθευτής', cls: 'w-32 hidden md:table-cell' },
@@ -634,7 +696,11 @@ export default function Expenses() {
                         <td className="px-4 py-3 text-gray-600 whitespace-nowrap">
                           {new Date(e.date + 'T00:00:00').toLocaleDateString('el-GR')}
                         </td>
-                        <td className="px-4 py-3 text-gray-500 text-xs whitespace-nowrap">{e.month_year}</td>
+                        <td className="px-4 py-3 text-xs whitespace-nowrap" title={periodLabel(e) ? `Έκδοση ${e.month_year} · αφορά ${periodLabel(e)}` : undefined}>
+                          {periodLabel(e)
+                            ? <><span className="font-semibold text-blue-700">{periodLabel(e)}</span><span className="block text-[10px] text-gray-400">έκδ. {e.month_year}</span></>
+                            : <span className="text-gray-500">{e.month_year}</span>}
+                        </td>
                         <td className="px-4 py-3 font-medium text-gray-800">{e.item}</td>
                         <td className="px-4 py-3">
                           <span className="inline-block bg-gray-100 text-gray-700 text-xs px-2 py-0.5 rounded-full font-medium">
@@ -645,13 +711,18 @@ export default function Expenses() {
                         <td className="px-4 py-3 hidden lg:table-cell">
                           <InlineUnitPicker expense={e} units={units} unitTypes={unitTypes} onSaved={load} />
                         </td>
-                        <td className="px-4 py-3 text-right font-semibold text-gray-800">€{fmt(e.amount)}</td>
+                        <td className="px-4 py-3 text-right font-semibold text-gray-800 whitespace-nowrap">
+                          €{fmt(e.amount)}
+                          {e.full_amount != null && Math.abs(e.full_amount - e.amount) > 0.005 && (
+                            <span className="block text-[10px] font-normal text-gray-400" title="Μέρος του λογαριασμού που αφορά αυτή την περίοδο">από €{fmt(e.full_amount)}</span>
+                          )}
+                        </td>
                         <td className="px-3 py-3">
                           <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                            <button onClick={() => setModal(e)} title="Επεξεργασία" className="p-1 rounded hover:bg-blue-50 text-gray-400 hover:text-blue-600">
+                            <button onClick={() => setModal({ ...e, amount: e.full_amount ?? e.amount })} title="Επεξεργασία" className="p-1 rounded hover:bg-blue-50 text-gray-400 hover:text-blue-600">
                               <PencilSquareIcon className="h-4 w-4" />
                             </button>
-                            <button onClick={() => setModal({ ...e, id: undefined, date: new Date().toISOString().split('T')[0], _copy: true })} title="Αντιγραφή" className="p-1 rounded hover:bg-green-50 text-gray-400 hover:text-green-600">
+                            <button onClick={() => setModal({ ...e, amount: e.full_amount ?? e.amount, id: undefined, date: new Date().toISOString().split('T')[0], _copy: true })} title="Αντιγραφή" className="p-1 rounded hover:bg-green-50 text-gray-400 hover:text-green-600">
                               <DocumentDuplicateIcon className="h-4 w-4" />
                             </button>
                             <button onClick={() => setDeleting(e)} title="Διαγραφή" className="p-1 rounded hover:bg-red-50 text-gray-400 hover:text-red-500">

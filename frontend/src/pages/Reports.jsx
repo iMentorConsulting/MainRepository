@@ -94,7 +94,8 @@ export default function Reports() {
   }, [])
 
   useEffect(() => {
-    getExpenses({ from_date: from, to_date: to }).then(r => {
+    // Expenses count in the period they relate to (e.g. an August bill issued in October)
+    getExpenses({ from_date: from, to_date: to, basis: 'period' }).then(r => {
       setExpenseList(r.data.expenses || [])
       setTotalExpenses(r.data.total || 0)
     }).catch(() => {})
@@ -107,8 +108,9 @@ export default function Reports() {
   const expByMonth = useMemo(() => {
     const map = {}
     expenseList.forEach(e => {
-      const key = e.date.slice(0, 7)
-      map[key] = (map[key] || 0) + e.amount
+      Object.entries(e.by_month || { [e.date.slice(0, 7)]: e.amount }).forEach(([key, amt]) => {
+        map[key] = (map[key] || 0) + amt
+      })
     })
     return map
   }, [expenseList])

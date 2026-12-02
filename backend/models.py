@@ -318,6 +318,9 @@ class Expense(Base):
     amount = Column(Float, nullable=False, default=0.0)
     unit_id = Column(Integer, ForeignKey("units.id"), nullable=True)
     unit_type = Column(String(50), nullable=True)
+    # Period the expense relates to (e.g. an August power bill issued in October); empty = the issue date
+    period_from = Column(Date, nullable=True)
+    period_to = Column(Date, nullable=True)
     notes = Column(Text)
     created_at = Column(DateTime, default=datetime.utcnow)
 

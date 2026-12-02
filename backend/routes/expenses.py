@@ -3,6 +3,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 from database import get_db
 from models import Expense, Unit
+import expense_alloc as _alloc
 from auth_utils import get_tenant
 from pydantic import BaseModel
 from typing import Optional
@@ -30,7 +31,18 @@ class ExpenseIn(BaseModel):
     amount: float
     unit_id: Optional[int] = None
     unit_type: Optional[str] = None
+    period_from: Optional[date] = None
+    period_to: Optional[date] = None
     notes: Optional[str] = None
+
+
+def _clean_period(data: "ExpenseIn") -> dict:
+    d = data.dict()
+    if bool(d.get("period_from")) != bool(d.get("period_to")):
+        raise HTTPException(400, "Συμπληρώστε και τις δύο ημερομηνίες της περιόδου")
+    if d.get("period_from") and d["period_to"] < d["period_from"]:
+        raise HTTPException(400, "Η περίοδος τελειώνει πριν ξεκινήσει")
+    return d
 
 
 def _serialize(e: Expense) -> dict:
@@ -38,6 +50,8 @@ def _serialize(e: Expense) -> dict:
         "id": e.id,
         "date": e.date.isoformat(),
         "month_year": f"{e.date.month:02d} - {e.date.year}",
+        "period_from": e.period_from.isoformat() if e.period_from else None,
+        "period_to": e.period_to.isoformat() if e.period_to else None,
         "category": e.category,
         "item": e.item,
         "vendor": e.vendor or "",
@@ -85,16 +99,21 @@ def list_expenses(
     to_date: Optional[date] = None,
     category: Optional[str] = None,
     vendor: Optional[str] = None,
+    basis: str = "issue",  # issue: by issue date · period: by the period the expense relates to
     unit_id: Optional[int] = None,
     unit_type: Optional[str] = None,
     db: Session = Depends(get_db),
     tenant: str = Depends(get_tenant),
 ):
     q = db.query(Expense).filter(Expense.tenant == tenant)
-    if from_date:
-        q = q.filter(Expense.date >= from_date)
-    if to_date:
-        q = q.filter(Expense.date <= to_date)
+    by_period = basis == "period" and from_date and to_date
+    if by_period:
+        q = _alloc.overlapping(q, Expense, from_date, to_date)
+    else:
+        if from_date:
+            q = q.filter(Expense.date >= from_date)
+        if to_date:
+            q = q.filter(Expense.date <= to_date)
     if category:
         q = q.filter(Expense.category == category)
     if unit_id:
@@ -106,13 +125,22 @@ def list_expenses(
     if vendor:
         key = _vendor_key(vendor)
         expenses = [e for e in expenses if _vendor_key(e.vendor) == key]
-    total = round(sum(e.amount for e in expenses), 2)
-    return {"expenses": [_serialize(e) for e in expenses], "total": total}
+    rows = [_serialize(e) for e in expenses]
+    if by_period:
+        # The part of each expense that relates to the window, and its split per month
+        for r, e in zip(rows, expenses):
+            r["allocated"] = round(_alloc.share(e, from_date, to_date), 2)
+            r["by_month"] = {k: round(v, 2) for k, v in
+                             _alloc.by_key(e, from_date, to_date, lambda d: d.strftime("%Y-%m")).items()}
+        total = round(sum(r["allocated"] for r in rows), 2)
+    else:
+        total = round(sum(e.amount for e in expenses), 2)
+    return {"expenses": rows, "total": total, "basis": "period" if by_period else "issue"}
 
 
 @router.post("/")
 def create_expense(data: ExpenseIn, db: Session = Depends(get_db), tenant: str = Depends(get_tenant)):
-    e = Expense(tenant=tenant, **data.dict())
+    e = Expense(tenant=tenant, **_clean_period(data))
     db.add(e)
     db.commit()
     db.refresh(e)
@@ -124,7 +152,7 @@ def update_expense(expense_id: int, data: ExpenseIn, db: Session = Depends(get_d
     e = db.query(Expense).filter(Expense.id == expense_id, Expense.tenant == tenant).first()
     if not e:
         raise HTTPException(404)
-    for k, v in data.dict().items():
+    for k, v in _clean_period(data).items():
         setattr(e, k, v)
     db.commit()
     return _serialize(e)
@@ -301,18 +329,15 @@ def expense_summary(
     db: Session = Depends(get_db),
     tenant: str = Depends(get_tenant),
 ):
-    expenses = db.query(Expense).filter(
-        Expense.tenant == tenant,
-        Expense.date >= from_date,
-        Expense.date <= to_date,
-    ).all()
+    expenses = _alloc.overlapping(db.query(Expense).filter(Expense.tenant == tenant), Expense,
+                                  from_date, to_date).all()
 
     by_cat: dict = {}
     for e in expenses:
-        by_cat[e.category] = round(by_cat.get(e.category, 0.0) + e.amount, 2)
+        by_cat[e.category] = round(by_cat.get(e.category, 0.0) + _alloc.share(e, from_date, to_date), 2)
 
     return {
-        "total": round(sum(e.amount for e in expenses), 2),
+        "total": round(sum(_alloc.share(e, from_date, to_date) for e in expenses), 2),
         "count": len(expenses),
         "by_category": [
             {"category": k, "amount": v}

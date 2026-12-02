@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 from sqlalchemy import or_
 from database import get_db
+import expense_alloc as _alloc
 from models import Owner, Unit, Booking, Expense, Loan
 from auth_utils import get_tenant
 from pydantic import BaseModel
@@ -133,29 +134,16 @@ def owner_report(
 
     unit_types = list(set(u.type for u in units if u.type))
 
+    # Expenses count in the period they relate to (e.g. an August bill issued in October)
     unit_expenses = (
-        db.query(Expense)
-        .filter(
-            Expense.tenant == tenant,
-            Expense.date >= from_date,
-            Expense.date <= to_date,
-            Expense.unit_id.in_(unit_ids),
-        )
-        .order_by(Expense.date)
-        .all()
+        _alloc.overlapping(db.query(Expense).filter(Expense.tenant == tenant, Expense.unit_id.in_(unit_ids)),
+                           Expense, from_date, to_date).order_by(Expense.date).all()
     ) if unit_ids else []
 
     type_expenses = (
-        db.query(Expense)
-        .filter(
-            Expense.tenant == tenant,
-            Expense.date >= from_date,
-            Expense.date <= to_date,
-            Expense.unit_id.is_(None),
-            Expense.unit_type.in_(unit_types),
-        )
-        .order_by(Expense.date)
-        .all()
+        _alloc.overlapping(db.query(Expense).filter(Expense.tenant == tenant, Expense.unit_id.is_(None),
+                                                    Expense.unit_type.in_(unit_types)),
+                           Expense, from_date, to_date).order_by(Expense.date).all()
     ) if unit_types else []
 
     expenses = unit_expenses + type_expenses
@@ -165,7 +153,8 @@ def owner_report(
     total_revenue = sum(b.total_price for b in bookings)
     total_commission = sum(b.commission or 0 for b in bookings)
     net_revenue = total_revenue - total_commission              # after OTA commissions
-    total_expenses = sum(e.amount for e in expenses)
+    alloc = {e.id: round(_alloc.share(e, from_date, to_date), 2) for e in expenses}
+    total_expenses = sum(alloc.values())
     # Statement chain: gross − OTA commissions − management fee (on gross) = net; net ÷ 1.13 = net before VAT
     management_fee = round(total_revenue * fee_pct, 2)
     net_after_fees = round(total_revenue - total_commission - management_fee, 2)
@@ -175,7 +164,7 @@ def owner_report(
     from collections import defaultdict
     cat_sums: dict = defaultdict(float)
     for e in expenses:
-        cat_sums[e.category or "Άλλο"] += e.amount
+        cat_sums[e.category or "Άλλο"] += alloc[e.id]
     expense_by_category = [
         {"category": k, "amount": round(v, 2), "pct": round(v / total_expenses * 100, 1) if total_expenses else 0}
         for k, v in sorted(cat_sums.items(), key=lambda x: -x[1])
@@ -245,7 +234,10 @@ def owner_report(
                 "category": e.category,
                 "item": e.item,
                 "vendor": e.vendor or "",
-                "amount": round(e.amount, 2),
+                "amount": alloc[e.id],
+                "full_amount": round(e.amount, 2),
+                "period_from": e.period_from.isoformat() if e.period_from else None,
+                "period_to": e.period_to.isoformat() if e.period_to else None,
                 "unit_name": unit_map.get(e.unit_id, "") if e.unit_id else (e.unit_type or ""),
             }
             for e in expenses
