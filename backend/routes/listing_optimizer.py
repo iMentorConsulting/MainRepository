@@ -266,7 +266,7 @@ def _booking_nflt(cfg: dict) -> str:
 
 def _apify_search(platform: str, location: str, check_in: date, check_out: date,
                   adults: int, max_results: int, max_usd: float, timeout_sec: int, actor: str = "",
-                  cfg: Optional[dict] = None):
+                  cfg: Optional[dict] = None, state: Optional[dict] = None):
     """Run an Apify actor with hard time/memory/spend caps. Returns (items, cost_usd)."""
     import time
     token = os.getenv("APIFY_TOKEN", "")
@@ -309,21 +309,36 @@ def _apify_search(platform: str, location: str, check_in: date, check_out: date,
         "memory": APIFY_MEMORY_MB,
         "maxItems": max_results,
         "maxTotalChargeUsd": max_usd,
-        "waitForFinish": 60,
+        "waitForFinish": 5,
     }
     resp = requests.post(f"{APIFY_API}/acts/{actor}/runs", params=params, json=payload, timeout=90)
     if resp.status_code >= 400:
         raise RuntimeError(f"Apify {platform} {resp.status_code}: {resp.text[:300]}")
     run = resp.json()["data"]
-    deadline = time.time() + timeout_sec + 120
+    started = time.time()
+    deadline = started + timeout_sec + 120
+    abort = lambda: requests.post(f"{APIFY_API}/actor-runs/{run['id']}/abort", params={"token": token}, timeout=30)
+    # Short polls so the page can show live progress and a stop request takes effect within seconds
     while run.get("status") not in APIFY_TERMINAL and time.time() < deadline:
+        if state is not None and state.get("cancel"):
+            abort()
+            raise RuntimeError("Διακόπηκε από τον χρήστη")
         r = requests.get(f"{APIFY_API}/actor-runs/{run['id']}",
-                         params={"token": token, "waitForFinish": 60}, timeout=90)
+                         params={"token": token, "waitForFinish": 10}, timeout=60)
         r.raise_for_status()
         run = r.json()["data"]
+        if state is not None:
+            items_so_far = None
+            try:
+                ds = requests.get(f"{APIFY_API}/datasets/{run['defaultDatasetId']}",
+                                  params={"token": token}, timeout=20).json().get("data", {})
+                items_so_far = ds.get("itemCount")
+            except Exception:
+                pass
+            state["progress"] = {"platform": platform, "elapsed": int(time.time() - started),
+                                 "limit": timeout_sec, "items": items_so_far, "status": run.get("status")}
     if run.get("status") not in APIFY_TERMINAL:
-        # Safety net: never leave a scraper running on the account
-        requests.post(f"{APIFY_API}/actor-runs/{run['id']}/abort", params={"token": token}, timeout=30)
+        abort()  # safety net: never leave a scraper running on the account
     items = requests.get(f"{APIFY_API}/datasets/{run['defaultDatasetId']}/items",
                          params={"token": token, "clean": "true", "limit": max_results, "format": "json"},
                          timeout=90).json()
@@ -910,6 +925,8 @@ def run_optimizer(db_factory, tenant: str):
 
         for (ci, co, guests, platform, search_units) in searches:
             if True:
+                if state.get("cancel"):
+                    break
                 if spent >= budget:
                     log(f"Όριο κόστους ${budget:.2f} ανά ανάλυση — παράλειψη υπόλοιπων αναζητήσεων")
                     break
@@ -922,7 +939,7 @@ def run_optimizer(db_factory, tenant: str):
                         int(cfg.get("max_results", 30)),
                         min(float(cfg.get("max_usd_per_search", 0.3)), budget - spent),
                         int(cfg.get("run_timeout_sec", 180)),
-                        (cfg.get(f"{platform}_actor") or "").strip().replace("/", "~"), cfg)
+                        (cfg.get(f"{platform}_actor") or "").strip().replace("/", "~"), cfg, state)
                     spent += cost
                     log(f"  {len(raw)} αποτελέσματα · κόστος ${cost:.2f} (σύνολο ${spent:.2f})")
                     listings = _order_listings([_normalize(i, platform) for i in raw], platform)
@@ -930,6 +947,11 @@ def run_optimizer(db_factory, tenant: str):
                 except Exception as e:
                     listings, err = [], str(e)
                     log(f"  ✗ {e}")
+                finally:
+                    state["progress"] = None
+                if state.get("cancel"):
+                    log("Η ανάλυση διακόπηκε — κρατήθηκαν όσες αναζητήσεις ολοκληρώθηκαν")
+                    break
 
                 for u in search_units:
                     my_url = unit_cfgs.get(str(u.id), {}).get(f"{platform}_url")
@@ -978,6 +1000,8 @@ def run_optimizer(db_factory, tenant: str):
         db.commit()
 
         for u in units:
+            if state.get("cancel"):
+                break
             snaps = snaps_by_unit.get(u.id)
             if not snaps:
                 continue
@@ -1073,6 +1097,16 @@ def trigger_run(tenant: str = Depends(get_tenant)):
     from database import SessionLocal
     threading.Thread(target=run_optimizer, args=(SessionLocal, tenant), daemon=True).start()
     return {"ok": True}
+
+
+@router.post("/cancel")
+def cancel_run(tenant: str = Depends(get_tenant)):
+    """Stop the running analysis: the current Apify search is aborted within seconds."""
+    st = _run_state.get(tenant)
+    if not st or not st.get("running"):
+        return {"ok": True, "running": False}
+    st["cancel"] = True
+    return {"ok": True, "running": True}
 
 
 @router.get("/status")

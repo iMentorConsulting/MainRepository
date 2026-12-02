@@ -6,7 +6,7 @@ import {
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts'
 import toast from 'react-hot-toast'
 import {
-  getUnits, getListingConfig, saveListingConfig, runListingOptimizer, getListingRunStatus,
+  getUnits, getListingConfig, saveListingConfig, runListingOptimizer, getListingRunStatus, cancelListingRun,
   getListingLatest, getListingHistory, getListingRecommendations, setListingRecommendationStatus,
 } from '../api'
 
@@ -33,6 +33,7 @@ const TIER = {
 const tierOf = (score, mine) => mine == null || score == null ? null
   : score >= mine + 5 ? 'superior' : score >= mine - 5 ? 'comparable' : 'inferior'
 
+const mmss = (sec) => `${Math.floor((sec || 0) / 60)}:${String((sec || 0) % 60).padStart(2, '0')}`
 const fmtD = (iso) => iso ? new Date(iso).toLocaleDateString('el-GR', { day: '2-digit', month: '2-digit' }) : ''
 const eur = (v) => v == null ? '—' : `€${Math.round(v).toLocaleString('el-GR')}`
 // Search results carry the whole stay's price; show it per night so stays of any length compare
@@ -178,6 +179,11 @@ export default function ListingOptimizer() {
     } catch (e) {
       toast.error(e.response?.data?.detail || 'Σφάλμα αποθήκευσης')
     } finally { setSaving(false) }
+  }
+
+  async function stop() {
+    if (!confirm('Διακοπή της ανάλυσης; Όσες αναζητήσεις ολοκληρώθηκαν θα κρατηθούν.')) return
+    try { await cancelListingRun(); setStatus(st => ({ ...st, cancel: true })) } catch { toast.error('Αποτυχία διακοπής') }
   }
 
   async function run() {
@@ -495,9 +501,28 @@ export default function ListingOptimizer() {
 
       {/* Run log */}
       {(status.running || status.log?.length > 0) && (
-        <div className="bg-gray-900 text-gray-100 rounded-xl p-4 text-xs font-mono space-y-0.5 max-h-48 overflow-y-auto">
-          {(status.log || []).map((l, i) => <p key={i}>{l}</p>)}
-          {status.running && <p className="text-gray-400 animate-pulse">Αναμονή για Apify (1–3 λεπτά ανά αναζήτηση)…</p>}
+        <div className="bg-gray-900 text-gray-100 rounded-xl overflow-hidden">
+          {status.running && (
+            <div className="flex items-center justify-between gap-3 px-4 py-2.5 bg-gray-800 text-xs">
+              <span className="tabular-nums">
+                {status.cancel ? 'Διακοπή…' : status.progress ? (
+                  <>
+                    <span className="font-semibold">{status.progress.platform === 'airbnb' ? 'Airbnb' : 'Booking'}</span>
+                    {' '}· {mmss(status.progress.elapsed)} / {mmss(status.progress.limit)}
+                    {status.progress.items != null && <> · {status.progress.items} αποτελέσματα μέχρι τώρα</>}
+                    {status.progress.elapsed > status.progress.limit && <span className="text-amber-300"> · τερματίζεται…</span>}
+                  </>
+                ) : 'Προετοιμασία…'}
+              </span>
+              {!status.cancel && (
+                <button onClick={stop} className="px-2.5 py-1 rounded-md bg-red-600 hover:bg-red-700 text-white font-semibold">Διακοπή</button>
+              )}
+            </div>
+          )}
+          <div className="p-4 text-xs font-mono space-y-0.5 max-h-48 overflow-y-auto">
+            {(status.log || []).map((l, i) => <p key={i}>{l}</p>)}
+            {status.running && !status.progress && !status.cancel && <p className="text-gray-400 animate-pulse">Αναμονή…</p>}
+          </div>
         </div>
       )}
 
