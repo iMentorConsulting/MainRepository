@@ -2288,8 +2288,265 @@ function TabDepartmental({ years }) {
   );
 }
 
+// ─── Sources / Referral Tab ───────────────────────────────────────────────────
+
+const SOURCE_COLORS = ['#6366f1','#10b981','#f59e0b','#f43f5e','#8b5cf6','#06b6d4','#ec4899','#84cc16','#f97316','#14b8a6'];
+
+function TabSources({ years }) {
+  const [selectedYears, setSelectedYears] = useState([years[0] || new Date().getFullYear()]);
+  const [selectedMonths, setSelectedMonths] = useState([]);
+  const [svcFilter, setSvcFilter] = useState([]);
+  const [catFilter, setCatFilter] = useState([]);
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [serviceTypes, setServiceTypes] = useState([]);
+  const [showAllSources, setShowAllSources] = useState(false);
+  const [activeSources, setActiveSources] = useState([]);
+
+  useEffect(() => {
+    if (years.length > 0 && !years.includes(selectedYears[0])) setSelectedYears([years[0]]);
+  }, [years]);
+
+  useEffect(() => {
+    api.get('/lists?list_type=ΕΙΔΟΣ_ΥΠΗΡΕΣΙΑΣ&active_only=true').then(r => setServiceTypes(r.data || [])).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    setLoading(true);
+    const params = new URLSearchParams();
+    if (selectedYears.length > 1) params.set('years', selectedYears.join(','));
+    else params.set('year', selectedYears[0] || '');
+    if (selectedMonths.length) params.set('months', selectedMonths.join(','));
+    if (svcFilter.length) params.set('service_types', svcFilter.join(','));
+    if (catFilter.length) params.set('categories', catFilter.join(','));
+
+    api.get(`/reports/by-source?${params}`)
+      .then(r => {
+        setData(r.data);
+        setActiveSources(r.data.sources_list || []);
+      })
+      .catch(() => setData(null))
+      .finally(() => setLoading(false));
+  }, [selectedYears, selectedMonths, svcFilter, catFilter]);
+
+  const catOptions = [...new Set((serviceTypes || []).map(s => s.category).filter(Boolean))].sort().map(c => ({ value: c, label: c }));
+  const svcOptions = (serviceTypes || []).map(s => ({ value: s.value, label: s.value }));
+  const monthOpts  = ['01','02','03','04','05','06','07','08','09','10','11','12'].map((m, i) => ({
+    value: m, label: ['Ιαν','Φεβ','Μάρ','Απρ','Μάι','Ιούν','Ιούλ','Αύγ','Σεπ','Οκτ','Νοε','Δεκ'][i]
+  }));
+
+  const fmtEur = v => v >= 1000 ? `${(v/1000).toLocaleString('el-GR',{maximumFractionDigits:1})}k €` : `${Math.round(v)} €`;
+  const fmtEurFull = v => v.toLocaleString('el-GR', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 });
+
+  const displayedSources = data ? (showAllSources ? data.sources : data.sources.slice(0, 8)) : [];
+  const toggleSource = src => setActiveSources(prev => prev.includes(src) ? prev.filter(s => s !== src) : [...prev, src]);
+
+  const trendFiltered = (data?.trend || []).map(entry => {
+    const e = { period: entry.period, name: entry.name };
+    for (const src of (data?.sources_list || [])) {
+      if (activeSources.includes(src)) e[src] = entry[src] || 0;
+    }
+    return e;
+  });
+
+  return (
+    <div className="space-y-6">
+      {/* Filters */}
+      <div className="flex flex-wrap gap-3 items-center bg-white border border-slate-200 rounded-2xl px-4 py-3">
+        <MultiSelectDropdown label={`Έτος`} options={(years || []).map(y => ({ value: y, label: String(y) }))}
+          selected={selectedYears.map(String)} getKey={o => String(o.value)} getLabel={o => o.label}
+          onChange={v => setSelectedYears(v.map(Number))} />
+        <MultiSelectDropdown label="Μήνας" options={monthOpts}
+          selected={selectedMonths} getKey={o => o.value} getLabel={o => o.label}
+          onChange={setSelectedMonths} />
+        <MultiSelectDropdown label="Κατηγορία" options={catOptions}
+          selected={catFilter} getKey={o => o.value} getLabel={o => o.label}
+          onChange={v => { setCatFilter(v); setSvcFilter([]); }} />
+        <MultiSelectDropdown label="Υπηρεσία" options={svcOptions}
+          selected={svcFilter} getKey={o => o.value} getLabel={o => o.label}
+          onChange={v => { setSvcFilter(v); setCatFilter([]); }} />
+        {(selectedMonths.length > 0 || svcFilter.length > 0 || catFilter.length > 0) && (
+          <button onClick={() => { setSelectedMonths([]); setSvcFilter([]); setCatFilter([]); }}
+            className="text-xs text-slate-400 hover:text-rose-500 transition-colors">✕ Καθαρισμός</button>
+        )}
+        {loading && <span className="text-xs text-slate-400 ml-2">Φόρτωση…</span>}
+      </div>
+
+      {data && (
+        <>
+          {/* Grand total */}
+          <div className="bg-gradient-to-r from-indigo-50 to-indigo-100 border border-indigo-200 rounded-2xl px-6 py-4 flex items-center justify-between">
+            <div>
+              <div className="text-sm text-indigo-600 font-medium">Συνολικές Εισπράξεις</div>
+              <div className="text-3xl font-bold text-indigo-900 mt-0.5">{fmtEurFull(data.grand_total)}</div>
+            </div>
+            <div className="text-sm text-indigo-500">{data.sources.reduce((s,r)=>s+r.count,0)} συναλλαγές</div>
+          </div>
+
+          {/* Source KPI cards */}
+          <div>
+            <h2 className="section-title">Κατανομή ανά Πηγή</h2>
+            <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(190px, 1fr))' }}>
+              {displayedSources.map((src, i) => (
+                <div key={src.source} className="bg-white border border-slate-200 rounded-2xl p-4 flex flex-col gap-1">
+                  <div className="flex items-center gap-2">
+                    <span className="w-3 h-3 rounded-full shrink-0" style={{ background: SOURCE_COLORS[i % SOURCE_COLORS.length] }} />
+                    <span className="text-xs font-semibold text-slate-700 truncate">{src.source}</span>
+                  </div>
+                  <div className="text-xl font-bold text-slate-900 mt-1">{fmtEur(src.total)}</div>
+                  <div className="flex items-center justify-between mt-0.5">
+                    <span className="text-xs text-slate-400">{src.count} συν.</span>
+                    <span className="text-xs font-semibold" style={{ color: SOURCE_COLORS[i % SOURCE_COLORS.length] }}>{src.pct}%</span>
+                  </div>
+                  {/* progress bar */}
+                  <div className="mt-1.5 h-1 bg-slate-100 rounded-full overflow-hidden">
+                    <div className="h-full rounded-full" style={{ width: `${src.pct}%`, background: SOURCE_COLORS[i % SOURCE_COLORS.length] }} />
+                  </div>
+                </div>
+              ))}
+            </div>
+            {data.sources.length > 8 && (
+              <button onClick={() => setShowAllSources(v => !v)} className="mt-3 text-xs text-indigo-500 hover:underline">
+                {showAllSources ? '▲ Λιγότερες πηγές' : `▼ +${data.sources.length - 8} ακόμα πηγές`}
+              </button>
+            )}
+          </div>
+
+          {/* Bar + Donut charts side by side */}
+          <div className="grid grid-cols-1 gap-6" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))' }}>
+            {/* Bar chart */}
+            <div className="bg-white border border-slate-200 rounded-2xl p-5">
+              <h3 className="text-sm font-semibold text-slate-700 mb-4">Έσοδα ανά Πηγή</h3>
+              <ResponsiveContainer width="100%" height={260}>
+                <BarChart data={data.sources.slice(0,10)} layout="vertical" margin={{ left: 10, right: 30, top: 0, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#f1f5f9" />
+                  <XAxis type="number" tick={{ fontSize: 11 }} tickFormatter={v => v >= 1000 ? `${(v/1000).toFixed(0)}k` : v} />
+                  <YAxis type="category" dataKey="source" tick={{ fontSize: 11 }} width={130} />
+                  <Tooltip formatter={(v) => fmtEurFull(v)} />
+                  <Bar dataKey="total" radius={[0, 6, 6, 0]} maxBarSize={28}>
+                    {data.sources.slice(0,10).map((_, i) => (
+                      <Cell key={i} fill={SOURCE_COLORS[i % SOURCE_COLORS.length]} />
+                    ))}
+                    <LabelList dataKey="pct" position="right" formatter={v => `${v}%`} style={{ fontSize: 11, fill: '#64748b' }} />
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+
+            {/* Donut chart */}
+            <div className="bg-white border border-slate-200 rounded-2xl p-5">
+              <h3 className="text-sm font-semibold text-slate-700 mb-4">Ποσοστιαία Κατανομή</h3>
+              <ResponsiveContainer width="100%" height={260}>
+                <PieChart>
+                  <Pie data={data.sources} dataKey="total" nameKey="source" cx="50%" cy="50%"
+                    innerRadius={60} outerRadius={100} paddingAngle={2}
+                    label={({ source, pct }) => pct >= 5 ? `${pct}%` : ''} labelLine={false}>
+                    {data.sources.map((_, i) => <Cell key={i} fill={SOURCE_COLORS[i % SOURCE_COLORS.length]} />)}
+                  </Pie>
+                  <Tooltip formatter={(v, _, p) => [fmtEurFull(v), p.payload.source]} />
+                  <Legend iconType="circle" iconSize={8} formatter={(v) => <span style={{ fontSize: 11 }}>{v}</span>} />
+                </PieChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+
+          {/* Trend chart */}
+          {data.trend.length > 1 && (
+            <div className="bg-white border border-slate-200 rounded-2xl p-5">
+              <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
+                <h3 className="text-sm font-semibold text-slate-700">Μηνιαία Εξέλιξη ανά Πηγή</h3>
+                <div className="flex flex-wrap gap-1.5">
+                  {(data.sources_list || []).map((src, i) => (
+                    <button key={src} onClick={() => toggleSource(src)}
+                      className="text-xs px-2.5 py-1 rounded-full border transition-all"
+                      style={activeSources.includes(src)
+                        ? { background: SOURCE_COLORS[i % SOURCE_COLORS.length], color: '#fff', borderColor: SOURCE_COLORS[i % SOURCE_COLORS.length] }
+                        : { background: '#f8fafc', color: '#94a3b8', borderColor: '#e2e8f0' }}>
+                      {src}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <ResponsiveContainer width="100%" height={300}>
+                <LineChart data={trendFiltered} margin={{ top: 5, right: 20, left: 0, bottom: 5 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+                  <XAxis dataKey="name" tick={{ fontSize: 11 }} />
+                  <YAxis tick={{ fontSize: 11 }} tickFormatter={v => v >= 1000 ? `${(v/1000).toFixed(0)}k` : v} />
+                  <Tooltip formatter={v => fmtEurFull(v)} />
+                  <Legend iconType="circle" iconSize={8} formatter={v => <span style={{ fontSize: 11 }}>{v}</span>} />
+                  {(data.sources_list || []).filter(src => activeSources.includes(src)).map((src, i) => {
+                    const originalIdx = (data.sources_list || []).indexOf(src);
+                    return (
+                      <Line key={src} type="monotone" dataKey={src}
+                        stroke={SOURCE_COLORS[originalIdx % SOURCE_COLORS.length]}
+                        strokeWidth={2} dot={{ r: 3 }} activeDot={{ r: 5 }} connectNulls />
+                    );
+                  })}
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+
+          {/* Detail table */}
+          <div className="bg-white border border-slate-200 rounded-2xl p-5">
+            <h3 className="text-sm font-semibold text-slate-700 mb-4">Αναλυτικός Πίνακας Πηγών</h3>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="text-left border-b border-slate-100">
+                    <th className="pb-2 text-xs font-semibold text-slate-500 uppercase tracking-wide">#</th>
+                    <th className="pb-2 text-xs font-semibold text-slate-500 uppercase tracking-wide">Πηγή / Σύσταση</th>
+                    <th className="pb-2 text-right text-xs font-semibold text-slate-500 uppercase tracking-wide">Εισπράξεις</th>
+                    <th className="pb-2 text-right text-xs font-semibold text-slate-500 uppercase tracking-wide">Αρ. Συν.</th>
+                    <th className="pb-2 text-right text-xs font-semibold text-slate-500 uppercase tracking-wide">Ποσοστό</th>
+                    <th className="pb-2 pl-4 text-xs font-semibold text-slate-500 uppercase tracking-wide">Κατανομή</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.sources.map((src, i) => (
+                    <tr key={src.source} className="border-b border-slate-50 hover:bg-slate-50 transition-colors">
+                      <td className="py-2.5 pr-3 text-slate-400 text-xs">{i + 1}</td>
+                      <td className="py-2.5">
+                        <div className="flex items-center gap-2">
+                          <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: SOURCE_COLORS[i % SOURCE_COLORS.length] }} />
+                          <span className="font-medium text-slate-800">{src.source}</span>
+                        </div>
+                      </td>
+                      <td className="py-2.5 text-right font-semibold text-slate-800">{fmtEurFull(src.total)}</td>
+                      <td className="py-2.5 text-right text-slate-500">{src.count}</td>
+                      <td className="py-2.5 text-right font-semibold" style={{ color: SOURCE_COLORS[i % SOURCE_COLORS.length] }}>{src.pct}%</td>
+                      <td className="py-2.5 pl-4">
+                        <div className="h-2 bg-slate-100 rounded-full overflow-hidden w-24">
+                          <div className="h-full rounded-full" style={{ width: `${src.pct}%`, background: SOURCE_COLORS[i % SOURCE_COLORS.length] }} />
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                  <tr className="bg-slate-50 font-semibold">
+                    <td className="py-2.5 pr-3 text-slate-400 text-xs"></td>
+                    <td className="py-2.5 text-slate-700">Σύνολο</td>
+                    <td className="py-2.5 text-right text-slate-900">{fmtEurFull(data.grand_total)}</td>
+                    <td className="py-2.5 text-right text-slate-700">{data.sources.reduce((s,r)=>s+r.count,0)}</td>
+                    <td className="py-2.5 text-right text-slate-700">100%</td>
+                    <td />
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </>
+      )}
+
+      {!loading && !data && (
+        <div className="text-center text-slate-400 py-16">Δεν ήταν δυνατή η φόρτωση δεδομένων.</div>
+      )}
+    </div>
+  );
+}
+
 const TABS = [
   { id: 'overview', label: 'Επισκόπηση' },
+  { id: 'sources', label: 'Πηγές / Referral' },
   { id: 'top-customers', label: 'Κορυφαίοι Πελάτες' },
   { id: 'accountants', label: 'Αναφορά Λογιστών' },
   { id: 'service-trend', label: 'Ανά Υπηρεσία' },
@@ -2399,6 +2656,7 @@ export default function ReportsPage() {
           serviceTypes={serviceTypes}
         />
       )}
+      {activeTab === 'sources' && <TabSources years={years} />}
       {activeTab === 'top-customers' && <TabTopCustomers years={years} />}
       {activeTab === 'accountants' && <TabAccountants years={years} />}
       {activeTab === 'service-trend' && <TabServiceTrend />}
