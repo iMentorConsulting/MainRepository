@@ -582,6 +582,17 @@ async def receive_webhook_lead(token: str, request: Request, db: Session = Depen
     db.commit()
     db.refresh(lead)
     log.info("[webhook] created lead %d from source '%s'", lead.id, source.name)
+    try:
+        from models_cases import CMLeadComment
+        db.add(CMLeadComment(
+            lead_id=lead.id, author_name="Αυτόματη ανάθεση",
+            content=(f"Πρόγραμμα κατά τη δημιουργία: {fields.get('program') or '—'} · "
+                     f"campaign: {campaign_name or '—'} · "
+                     + (f"ανατέθηκε στον/στην {assigned_name} βάσει κανόνα για «{fields.get('program')}»."
+                        if assigned_name else "δεν ανατέθηκε (κανένας κανόνας / απενεργοποιημένη αυτόματη ανάθεση)."))))
+        db.commit()
+    except Exception:
+        db.rollback()
     if leadgen_id:
         try:
             from models_cases import CMMetaLeadLog
