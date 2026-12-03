@@ -278,6 +278,13 @@ def _rule_dict(r: CMAutoMessageRule, db: Session = None) -> dict:
         "active_from": r.active_from.isoformat() + "Z" if r.active_from else None,
         "created_before": r.created_before.isoformat() + "Z" if r.created_before else None,
     }
+    now = datetime.utcnow()
+    eff = now - timedelta(minutes=int(r.delay_minutes or 0)) - timedelta(days=int(r.max_overdue_days or 3))
+    capped = bool(r.active_from and r.active_from < eff)
+    d["effective_from"] = (max(eff, r.active_from) if r.active_from else eff).isoformat() + "Z"
+    d["limited_by_overdue"] = capped
+    if capped:
+        d["suggested_overdue_days"] = int((now - r.active_from).days - (int(r.delay_minutes or 0) // 1440)) + 2
     if db is not None:
         d["sent_total"] = (db.query(func.count(CMAutoMessageLog.id))
                            .filter(CMAutoMessageLog.rule_id == r.id, CMAutoMessageLog.done.is_(True)).scalar() or 0)

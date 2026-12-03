@@ -116,8 +116,14 @@ function RuleEditor({ rule, meta, onClose, onSaved }) {
               <label>Μέγιστα ανά ημέρα: <input type="number" min="1" max="1000" className="w-20 border rounded px-2 py-1 ml-1" value={f.daily_cap} onChange={e => set('daily_cap', Number(e.target.value))} /></label>
               {rule.active_from && (
                 <div className="col-span-2 text-[11px] text-gray-500 bg-gray-50 rounded p-2">
-                  Ισχύει σήμερα για leads που δημιουργήθηκαν <b>από {new Date(rule.active_from).toLocaleString('el-GR')}</b>
+                  Ισχύει σήμερα για leads που δημιουργήθηκαν <b>από {new Date(rule.effective_from || rule.active_from).toLocaleString('el-GR')}</b>
                   {rule.created_before ? <> και <b>πριν από {new Date(rule.created_before).toLocaleDateString('el-GR')}</b></> : null}.
+                  {rule.limited_by_overdue && (
+                    <div className="mt-1 text-orange-700 bg-orange-50 rounded p-1.5">
+                      ⚠ Ο κανόνας είναι ορισμένος για leads από <b>{new Date(rule.active_from).toLocaleDateString('el-GR')}</b>, αλλά η «Μέγιστη καθυστέρηση» ({f.max_overdue_days} ημ.) αφήνει έξω τα παλαιότερα.
+                      Για να συμπεριληφθούν όλα, βάλτε Μέγιστη καθυστέρηση <button type="button" className="underline font-semibold" onClick={() => set('max_overdue_days', Math.min(730, rule.suggested_overdue_days))}>{Math.min(730, rule.suggested_overdue_days)} ημέρες</button>.
+                    </div>
+                  )}
                 </div>
               )}
               <label className="col-span-2">Μόνο leads που δημιουργήθηκαν <b>πριν</b> από: <input type="date" className="border rounded px-2 py-1 ml-1" value={f.until_date} onChange={e => set('until_date', e.target.value)} />
