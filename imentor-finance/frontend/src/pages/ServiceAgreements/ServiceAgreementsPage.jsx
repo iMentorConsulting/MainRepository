@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import api from '../../api/client';
 import Modal from '../../components/Modal';
 import CustomerSearch from '../../components/CustomerSearch';
@@ -327,9 +328,11 @@ function PivotTable({ data, loading, onCellClick }) {
 
 // ── Main Page ─────────────────────────────────────────────────────────────────
 export default function ServiceAgreementsPage() {
+  const [searchParams] = useSearchParams();
+
   // List tab state
   const [data, setData] = useState({ data: [], total: 0 });
-  const [filters, setFilters] = useState({ search: '' });
+  const [filters, setFilters] = useState({ search: searchParams.get('search') || '' });
   const [selectedStatuses, setSelectedStatuses] = useState([]);
   const [selectedAgents, setSelectedAgents] = useState([]);
   const [selectedServiceTypes, setSelectedServiceTypes] = useState([]);

@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { useNavigate } from 'react-router-dom';
 import * as XLSX from 'xlsx';
 import api from '../../api/client';
 import Modal from '../../components/Modal';
@@ -115,6 +116,8 @@ export default function IncomeList() {
   const [services, setServices] = useState([]);
   const [agents, setAgents] = useState([]);
   const [workStatusOptions, setWorkStatusOptions] = useState([]);
+  const [crossOrgSAs, setCrossOrgSAs] = useState([]);
+  const crossOrgTimer = useRef(null);
 
   const buildParams = useCallback(() => {
     const params = Object.fromEntries(Object.entries(filters).filter(([, v]) => v !== ''));
@@ -146,6 +149,19 @@ export default function IncomeList() {
     api.get('/lists?list_type=ΠΡΑΚΤΟΡΕΣ&active_only=true').then(r => setAgents(r.data.map(x => x.value)));
     api.get('/lists?list_type=ΚΑΤΑΣΤΑΣΗ_ΕΡΓΑΣΙΑΣ&active_only=true').then(r => setWorkStatusOptions(r.data.map(x => x.value))).catch(() => {});
   }, []);
+
+  // When an org filter is active and user searches, also look for cross-org service agreements
+  useEffect(() => {
+    const searchText = filters.search;
+    if (!selectedOrg || !searchText || searchText.length < 2) { setCrossOrgSAs([]); return; }
+    if (crossOrgTimer.current) clearTimeout(crossOrgTimer.current);
+    crossOrgTimer.current = setTimeout(() => {
+      api.get('/service-agreements', { params: { search: searchText, limit: 10 } })
+        .then(r => setCrossOrgSAs(r.data.data || []))
+        .catch(() => setCrossOrgSAs([]));
+    }, 400);
+    return () => clearTimeout(crossOrgTimer.current);
+  }, [filters.search, selectedOrg]);
 
   const handleSort = field => {
     setSort(s => s.field === field ? { field, dir: s.dir === 'DESC' ? 'ASC' : 'DESC' } : { field, dir: 'DESC' });
@@ -189,6 +205,8 @@ export default function IncomeList() {
     }
   };
 
+  const navigate = useNavigate();
+
   const clearFilters = () => {
     setFilters({ service_type: '', search: '', page: 1 });
     setSelectedYears([String(now.getFullYear())]);
@@ -197,6 +215,7 @@ export default function IncomeList() {
     setSelectedStatuses([]);
     setSelectedOrg('');
     setSelectedInvoice('');
+    setCrossOrgSAs([]);
     setDateFrom('');
     setDateTo('');
   };
@@ -355,6 +374,35 @@ export default function IncomeList() {
         <button className="btn-ghost btn-sm" onClick={clearFilters}>✕ Καθαρισμός</button>
       </div>
 
+      {/* Cross-org service agreements panel — shown when org filter is active and search matches SAs */}
+      {selectedOrg && crossOrgSAs.length > 0 && (
+        <div className="card p-3 border-l-4 border-indigo-400 bg-indigo-50/60">
+          <div className="flex items-center gap-2 mb-2">
+            <svg viewBox="0 0 16 16" fill="currentColor" className="w-4 h-4 text-indigo-500 shrink-0">
+              <path d="M2 3.5A1.5 1.5 0 0 1 3.5 2h9A1.5 1.5 0 0 1 14 3.5v9a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 12.5v-9Zm1.5 0v9h9v-9h-9Z"/><path d="M5.25 7.5a.75.75 0 0 0 0 1.5h5.5a.75.75 0 0 0 0-1.5h-5.5ZM5.25 5a.75.75 0 0 0 0 1.5h5.5a.75.75 0 0 0 0-1.5h-5.5ZM5.25 10a.75.75 0 0 0 0 1.5h3a.75.75 0 0 0 0-1.5h-3Z"/>
+            </svg>
+            <span className="text-xs font-bold text-indigo-700 uppercase tracking-wide">Συμφωνίες Πελατών (Κοινές)</span>
+            <span className="text-xs text-indigo-500">— ανεξαρτήτως οργανισμού</span>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {crossOrgSAs.map(sa => (
+              <button key={sa.id}
+                className="flex items-center gap-2 px-3 py-2 bg-white border border-indigo-200 rounded-lg hover:border-indigo-400 hover:bg-indigo-50 transition-colors text-left"
+                onClick={() => navigate(`/service-agreements?search=${encodeURIComponent(sa.customer_name || '')}`)}
+              >
+                <div>
+                  <div className="text-xs font-semibold text-slate-800 max-w-[200px] truncate">{sa.customer_name}</div>
+                  <div className="text-xs text-slate-500">{sa.service_type || '—'} · {sa.status}</div>
+                </div>
+                <svg viewBox="0 0 16 16" fill="currentColor" className="w-3 h-3 text-indigo-400 shrink-0">
+                  <path fillRule="evenodd" d="M2.5 3.5a.5.5 0 0 1 .5-.5h10a.5.5 0 0 1 0 1H3a.5.5 0 0 1-.5-.5Zm0 4a.5.5 0 0 1 .5-.5h10a.5.5 0 0 1 0 1H3a.5.5 0 0 1-.5-.5Zm0 4a.5.5 0 0 1 .5-.5h6a.5.5 0 0 1 0 1H3a.5.5 0 0 1-.5-.5Z" clipRule="evenodd"/>
+                </svg>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       <div className="card p-4 flex flex-wrap items-center gap-4 border-l-4 border-emerald-400">
         <div className="shrink-0">
           <div className="text-xs font-bold text-slate-400 uppercase tracking-wide">Σύνολο Φίλτρων</div>
@@ -498,6 +546,12 @@ export default function IncomeList() {
                   </td>
                   <td className="td">
                     <div className="flex items-center gap-1">
+                      {r.service_agreement_id && (
+                        <button title="Συμφωνία Πελάτη" onClick={() => navigate(`/service-agreements?search=${encodeURIComponent(r.customer_name || '')}`)}
+                          style={{ fontSize: 10, fontWeight: 700, background: '#e0e7ff', color: '#4338ca', borderRadius: 4, padding: '2px 5px', whiteSpace: 'nowrap', cursor: 'pointer', border: '1px solid #c7d2fe' }}>
+                          ΣΥΜ
+                        </button>
+                      )}
                       {r.invoice_type === 'ΑΝΕΥ' && (
                         <span style={{ fontSize: 11, fontWeight: 700, background: '#64748b', color: '#fff', borderRadius: 6, padding: '3px 8px', whiteSpace: 'nowrap' }}>ΜΕΤ</span>
                       )}
