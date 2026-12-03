@@ -418,3 +418,8 @@ export const sendInboxImage = (leadId, file, caption) => {
 }
 export const getDepartments = () => api.get('/api/cm/users/departments').then(r => r.data)
 export const duplicateAutoRule = (id) => api.post(`/api/cm/auto-messages/${id}/duplicate`).then(r => r.data)
+
+export const getCallKey = () => api.get('/api/cm/calls/my-key').then(r => r.data)
+export const regenerateCallKey = () => api.post('/api/cm/calls/my-key/regenerate').then(r => r.data)
+export const lookupCallNumber = (number) => api.get('/api/cm/calls/lookup', { params: { number } }).then(r => r.data)
+export const getRecentCalls = () => api.get('/api/cm/calls/recent').then(r => r.data)

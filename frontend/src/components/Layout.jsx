@@ -48,6 +48,7 @@ const navSections = [
     { to: '/kanban', label: 'Pipeline', Icon: ViewColumnsIcon },
     { to: '/worklists', label: 'Εκκρεμείς Εργασίες', Icon: ClipboardDocumentListIcon },
     { to: '/calendar', label: 'Ημερολόγιο', Icon: CalendarDaysIcon },
+    { to: '/calls', label: 'Κλήσεις', Icon: ChatBubbleLeftRightIcon },
   ] },
   { key: 'analytics', title: 'Αναλύσεις', items: [
     { to: '/analytics', label: 'Αναλυτικά', Icon: ChartBarIcon },

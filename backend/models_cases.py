@@ -25,6 +25,7 @@ class CMUser(Base):
     password_hash = Column(String(200), nullable=False)
     is_active = Column(Boolean, default=True)
     department = Column(String(40), nullable=True)      # key from departments.py (inbox visibility)
+    call_api_key = Column(String(80), nullable=True, index=True)   # personal key for the softphone call-pop script
     created_at = Column(DateTime, default=datetime.utcnow)
 
     assigned_cases = relationship("CMCase", back_populates="assigned_agent")
@@ -1101,3 +1102,23 @@ class CMAutoMessageLog(Base):
     created_at = Column(DateTime, default=datetime.utcnow)
 
     __table_args__ = (UniqueConstraint("rule_id", "lead_id", name="uq_automsg_rule_lead"),)
+
+
+class CMCallEvent(Base):
+    """A phone call seen by the softphone script (ringing) or imported from the calls sheet."""
+    __tablename__ = "cm_call_events"
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("cm_users.id"), nullable=True, index=True)
+    number = Column(String(60), nullable=False)
+    number10 = Column(String(12), index=True)
+    direction = Column(String(10), default="in")             # in | out
+    source = Column(String(20), default="softphone")         # softphone | sheet
+    lead_id = Column(Integer, ForeignKey("cm_leads.id"), nullable=True, index=True)
+    case_id = Column(Integer, ForeignKey("cm_cases.id"), nullable=True, index=True)
+    matched = Column(String(10), nullable=True)              # case | lead | none
+    answered = Column(Boolean, nullable=True)
+    duration_sec = Column(Integer, nullable=True)
+    outcome = Column(String(30), nullable=True)
+    external_id = Column(String(120), unique=True, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, index=True)

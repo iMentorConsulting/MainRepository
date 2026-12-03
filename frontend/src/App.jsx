@@ -33,6 +33,7 @@ import FollowupPage from './pages/FollowupPage'
 import InboxPage from './pages/InboxPage'
 import ReviewCancelledPage from './pages/ReviewCancelledPage'
 import AutoMessagesPage from './pages/AutoMessagesPage'
+import CallsPage from './pages/CallsPage'
 import Onboard from './pages/Onboard'
 import MetaAdsPage from './pages/MetaAdsPage'
 import MessageTemplatesPage from './pages/MessageTemplatesPage'
@@ -77,6 +78,7 @@ export default function App() {
             <Route path="webhook-config" element={<ErrorBoundary><WebhookConfigPage /></ErrorBoundary>} />
             <Route path="followup" element={<ErrorBoundary><FollowupPage /></ErrorBoundary>} />
             <Route path="inbox" element={<ErrorBoundary><InboxPage /></ErrorBoundary>} />
+            <Route path="calls" element={<ErrorBoundary><CallsPage /></ErrorBoundary>} />
             <Route path="auto-messages" element={<ErrorBoundary><AutoMessagesPage /></ErrorBoundary>} />
             <Route path="review-cancelled" element={<ErrorBoundary><ReviewCancelledPage /></ErrorBoundary>} />
             <Route path="meta-ads" element={<ErrorBoundary><MetaAdsPage /></ErrorBoundary>} />
