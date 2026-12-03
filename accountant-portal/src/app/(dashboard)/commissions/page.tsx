@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState, useCallback, useRef } from 'react'
+import { useEffect, useState, useCallback } from 'react'
 import { useSession } from 'next-auth/react'
 import Link from 'next/link'
 import {
@@ -49,104 +49,6 @@ const stageLabel: Record<string, string> = {
   IMPLEMENTATION: 'Αμοιβή Υλοποίησης',
 }
 
-// ─── Searchable business combobox ───────────────────────────────────────────
-function BusinessCombobox({
-  value,
-  onChange,
-}: {
-  value: string
-  onChange: (id: string, name: string) => void
-}) {
-  const [query, setQuery] = useState('')
-  const [results, setResults] = useState<any[]>([])
-  const [open, setOpen] = useState(false)
-  const [displayName, setDisplayName] = useState('')
-  const [loading, setLoading] = useState(false)
-  const ref = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    const handler = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false)
-    }
-    document.addEventListener('mousedown', handler)
-    return () => document.removeEventListener('mousedown', handler)
-  }, [])
-
-  useEffect(() => {
-    if (!query || query.length < 2) { setResults([]); return }
-    setLoading(true)
-    const timer = setTimeout(() => {
-      fetch(`/api/businesses?search=${encodeURIComponent(query)}&limit=15`)
-        .then(r => r.json())
-        .then(d => { setResults(Array.isArray(d) ? d : d.businesses || []); setOpen(true) })
-        .catch(() => setResults([]))
-        .finally(() => setLoading(false))
-    }, 300)
-    return () => clearTimeout(timer)
-  }, [query])
-
-  function select(b: any) {
-    const name = b.onomasia || b.commercialTitle || b.afm
-    setDisplayName(name)
-    setQuery('')
-    setResults([])
-    setOpen(false)
-    onChange(b.id, name)
-  }
-
-  function clear() {
-    setDisplayName('')
-    setQuery('')
-    setResults([])
-    onChange('', '')
-  }
-
-  return (
-    <div ref={ref} className="relative">
-      {value && displayName ? (
-        <div className="flex items-center gap-2 border border-blue-400 bg-blue-50 rounded-lg px-3 py-2 text-sm">
-          <span className="flex-1 text-gray-800 font-medium truncate">{displayName}</span>
-          <button type="button" onClick={clear} className="text-gray-400 hover:text-red-500 shrink-0 text-xs">✕</button>
-        </div>
-      ) : (
-        <div className="relative">
-          <input
-            type="text"
-            value={query}
-            onChange={e => { setQuery(e.target.value); setOpen(true) }}
-            onFocus={() => query.length >= 2 && setOpen(true)}
-            placeholder="Αναζητήστε με επωνυμία ή ΑΦΜ…"
-            className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500 pr-8"
-          />
-          {loading && (
-            <span className="absolute right-2 top-2.5 w-4 h-4 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />
-          )}
-        </div>
-      )}
-      {open && results.length > 0 && (
-        <div className="absolute z-50 top-full mt-1 left-0 right-0 bg-white border border-gray-200 rounded-lg shadow-lg max-h-56 overflow-y-auto">
-          {results.map((b: any) => (
-            <button
-              key={b.id}
-              type="button"
-              onMouseDown={() => select(b)}
-              className="w-full text-left px-3 py-2.5 hover:bg-blue-50 transition-colors"
-            >
-              <div className="text-sm font-medium text-gray-800">{b.onomasia || b.commercialTitle || '—'}</div>
-              <div className="text-xs text-gray-400">{b.afm}{b.accountant ? ` · ${b.accountant.officeName}` : ''}</div>
-            </button>
-          ))}
-        </div>
-      )}
-      {open && query.length >= 2 && results.length === 0 && !loading && (
-        <div className="absolute z-50 top-full mt-1 left-0 right-0 bg-white border border-gray-200 rounded-lg shadow-lg px-3 py-3 text-sm text-gray-400">
-          Δεν βρέθηκαν επιχειρήσεις
-        </div>
-      )}
-    </div>
-  )
-}
-
 // ─── Modal for creating implementation commission ────────────────────────────
 function ImplementationModal({
   onClose,
@@ -155,11 +57,11 @@ function ImplementationModal({
   onClose: () => void
   onCreated: () => void
 }) {
+  const [businesses, setBusinesses] = useState<any[]>([])
   const [accountants, setAccountants] = useState<any[]>([])
   const [policies, setPolicies] = useState<any[]>([])
   const [form, setForm] = useState({
     businessId: '',
-    businessName: '',
     accountantId: '',
     grossAmount: '',
     commissionPolicyId: '',
@@ -170,9 +72,11 @@ function ImplementationModal({
 
   useEffect(() => {
     Promise.all([
+      fetch('/api/businesses').then(r => r.json()),
       fetch('/api/accountants').then(r => r.json()),
       fetch('/api/commissions/policies?active=true').then(r => r.json()),
-    ]).then(([a, p]) => {
+    ]).then(([b, a, p]) => {
+      setBusinesses(Array.isArray(b) ? b : b.businesses || [])
       setAccountants(Array.isArray(a) ? a : a.accountants || [])
       setPolicies(Array.isArray(p) ? p : [])
     })
@@ -217,10 +121,16 @@ function ImplementationModal({
         <form onSubmit={submit} className="space-y-4">
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">Επιχείρηση *</label>
-            <BusinessCombobox
+            <select
               value={form.businessId}
-              onChange={(id, name) => setForm(f => ({ ...f, businessId: id, businessName: name }))}
-            />
+              onChange={e => setForm(f => ({ ...f, businessId: e.target.value }))}
+              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500"
+            >
+              <option value="">Επιλέξτε επιχείρηση</option>
+              {businesses.map((b: any) => (
+                <option key={b.id} value={b.id}>{b.onomasia || b.afm}</option>
+              ))}
+            </select>
           </div>
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">Λογιστής *</label>
