@@ -363,6 +363,8 @@ export const putSettingList = (key, data) => api.put(`/api/cm/settings/list/${ke
 
 // Lead Assignment Rules
 export const getAssignmentRules = () => api.get('/api/cm/lead-assignment/rules').then(r => r.data)
+export const getAssignmentAudit = (days = 14) => api.get('/api/cm/lead-assignment/audit', { params: { days } }).then(r => r.data)
+export const fixAssignmentAudit = (lead_ids) => api.post('/api/cm/lead-assignment/audit/fix', { lead_ids }).then(r => r.data)
 export const saveAssignmentRules = (rules) => api.put('/api/cm/lead-assignment/rules', { rules }).then(r => r.data)
 export const resetAssignmentCounts = (program_category) =>
   api.post(`/api/cm/lead-assignment/reset-counts${program_category !== undefined ? `?program_category=${encodeURIComponent(program_category ?? '')}` : ''}`).then(r => r.data)

@@ -444,7 +444,7 @@ def _upsert_business_profile(db: Session, data: dict) -> Optional[CMBusinessProf
     return profile
 
 
-def _auto_accept_portal_assignment(assignment, target_user, db: Session):
+def _auto_accept_portal_assignment(assignment, target_user, db: Session, force: bool = False):
     """Auto-accept a CMPortalAssignment using the same logic as the manual accept endpoint."""
     import re as _re2
     from datetime import date as _date
@@ -505,9 +505,13 @@ def _auto_accept_portal_assignment(assignment, target_user, db: Session):
             lead.status = new_status
         elif _matched_existing:
             lead.status = new_status
-        lead.assigned_agent_id = target_user.id
-        lead.assigned_name = target_user.full_name
-        lead.auto_assigned_at = datetime.utcnow()
+        # An existing lead that already has a consultant keeps them (otherwise every LOGISTIS
+        # case.created would silently re-assign leads created by Pabbly/Meta/manual entry).
+        # Only an explicit LOGISTIS priority consultant (force) overrides.
+        if force or not lead.assigned_agent_id:
+            lead.assigned_agent_id = target_user.id
+            lead.assigned_name = target_user.full_name
+            lead.auto_assigned_at = datetime.utcnow()
         lead.name = lead.name or assignment.onomasia or f"ΓΕΜΗ {afm}"
         lead.phone = lead.phone or clean_phone(assignment.phone)
         lead.email = lead.email or clean_email(assignment.email)
@@ -553,6 +557,14 @@ def _auto_accept_portal_assignment(assignment, target_user, db: Session):
         db.add(lead)
 
     db.flush()
+    try:
+        from models_cases import CMLeadComment
+        db.add(CMLeadComment(
+            lead_id=lead.id, author_name="Αυτόματη ανάθεση",
+            content=(f"LOGISTIS case #{assignment.case_number} · πρόγραμμα {prog_cat or '—'} · "
+                     + (f"{'υπάρχον lead — ο σύμβουλος διατηρήθηκε: ' if existing and not (force or lead.assigned_name == target_user.full_name) else 'ανατέθηκε στον/στην '}{lead.assigned_name}"))))
+    except Exception:
+        pass
     assignment.status = "auto-accepted"
     assignment.cm_lead_id = lead.id
     assignment.resolved_at = datetime.utcnow()
@@ -662,7 +674,7 @@ def _handle_case_created(payload: CaseCreatedWebhook, db: Session) -> dict:
     try:
         _prio = _find_priority_consultant(db, _requested)
         if _prio:
-            _auto_accept_portal_assignment(assignment, _prio, db)
+            _auto_accept_portal_assignment(assignment, _prio, db, force=True)
             log.info("[portal-webhook] case.created assignment_id=%s → explicit consultant %s (from LOGISTIS: %r)",
                      assignment.id, _prio.full_name, _requested)
             return {"message": "OK", "id": assignment.id, "auto_accepted": True,

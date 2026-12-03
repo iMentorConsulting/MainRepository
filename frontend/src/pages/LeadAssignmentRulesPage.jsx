@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { PlusIcon, TrashIcon, ArrowPathIcon, CheckIcon } from '@heroicons/react/24/outline'
-import { getAssignmentRules, saveAssignmentRules, resetAssignmentCounts, getUsers, syncLogistisStatuses } from '../api'
+import { getAssignmentRules, saveAssignmentRules, resetAssignmentCounts, getUsers, syncLogistisStatuses, getAssignmentAudit, fixAssignmentAudit } from '../api'
 import toast from 'react-hot-toast'
 
 const PROGRAM_GROUPS = [
@@ -12,6 +12,51 @@ const PROGRAM_GROUPS = [
   { key: 'LEADER', label: 'LEADER' },
   { key: null, label: 'Catch-all (οποιοδήποτε πρόγραμμα)' },
 ]
+
+function AssignmentAudit() {
+  const [data, setData] = useState(null)
+  const [days, setDays] = useState(14)
+  const [loading, setLoading] = useState(false)
+  const [sel, setSel] = useState(new Set())
+  const run = async () => {
+    setLoading(true)
+    try { const d = await getAssignmentAudit(days); setData(d); setSel(new Set(d.leads.filter(l => l.auto).map(l => l.id))) }
+    catch (e) { toast.error(e.response?.data?.detail || 'Σφάλμα ελέγχου') } finally { setLoading(false) }
+  }
+  const fix = async () => {
+    if (!sel.size || !confirm(`Επανάθεση ${sel.size} leads στους σωστούς συμβούλους του προγράμματός τους;`)) return
+    try { const r = await fixAssignmentAudit([...sel]); toast.success(`Διορθώθηκαν ${r.fixed}`); run() }
+    catch (e) { toast.error(e.response?.data?.detail || 'Σφάλμα') }
+  }
+  const fmt = (iso) => iso ? new Date(iso).toLocaleString('el-GR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : ''
+  return (
+    <div className="bg-white rounded-xl border p-4 mt-6">
+      <div className="font-semibold text-gray-800">Έλεγχος αναθέσεων</div>
+      <p className="text-xs text-gray-500 mb-3">Βρίσκει leads που έχουν σύμβουλο εκτός των συμβούλων που ορίζει ο κανόνας του προγράμματός τους (π.χ. lead Μικροπιστώσεων σε σύμβουλο LEADER).</p>
+      <div className="flex items-center gap-2 mb-3">
+        <select value={days} onChange={e => setDays(+e.target.value)} className="border rounded px-2 py-1 text-sm">
+          {[3, 7, 14, 30, 60].map(d => <option key={d} value={d}>Τελευταίες {d} ημέρες</option>)}
+        </select>
+        <button onClick={run} disabled={loading} className="btn-secondary">{loading ? 'Έλεγχος…' : 'Έλεγχος'}</button>
+        {data?.count > 0 && <button onClick={fix} className="btn-primary">Διόρθωση επιλεγμένων ({sel.size})</button>}
+      </div>
+      {data && data.count === 0 && <div className="text-sm text-green-700">✔ Δεν βρέθηκε καμία αναντιστοιχία.</div>}
+      {data?.count > 0 && (
+        <div className="overflow-x-auto"><table className="w-full text-xs">
+          <thead><tr className="text-left text-gray-500"><th></th><th>Lead</th><th>Πρόγραμμα</th><th>Πηγή</th><th>Τώρα σε</th><th>Θα έπρεπε</th><th>Ανάθεση</th><th>Ημ/νία</th></tr></thead>
+          <tbody>{data.leads.map(l => (
+            <tr key={l.id} className="border-t">
+              <td><input type="checkbox" checked={sel.has(l.id)} onChange={e => setSel(p => { const n = new Set(p); e.target.checked ? n.add(l.id) : n.delete(l.id); return n })} /></td>
+              <td><a className="text-blue-600 hover:underline" href={`/leads?open=${l.id}`} target="_blank" rel="noreferrer">{l.name}</a></td>
+              <td>{l.program}</td><td>{l.source || '—'}</td>
+              <td className="text-red-600">{l.assigned_name}</td><td>{l.should_be.join(', ')}</td>
+              <td>{l.auto ? 'αυτόματη' : 'χειροκίνητη'}</td><td>{fmt(l.created_at)}</td>
+            </tr>))}</tbody>
+        </table></div>
+      )}
+    </div>
+  )
+}
 
 export default function LeadAssignmentRulesPage() {
   const [rules, setRules] = useState([])  // { program_category, consultant_id, weight, sort_order, assignment_count?, consultant_name? }
@@ -258,6 +303,8 @@ export default function LeadAssignmentRulesPage() {
           </div>
         )
       })}
+
+      <AssignmentAudit />
 
       {dirty && (
         <div className="fixed bottom-6 right-6 z-50">

@@ -150,6 +150,77 @@ def reset_counts(
     return {"reset": updated}
 
 
+def _rule_consultants(db: Session) -> dict:
+    out: dict = {}
+    for r in db.query(CMLeadAssignmentRule).filter(CMLeadAssignmentRule.is_active == True).all():
+        out.setdefault(r.program_category, set()).add(r.consultant_id)
+    return out
+
+
+@router.get("/audit")
+def audit_assignments(
+    days: int = 14,
+    current_user: CMUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Leads created in the last N days whose consultant is NOT one of the consultants configured
+    for the lead's program (e.g. a ΜΙΚΡΟΠΙΣΤΩΣΕΙΣ lead assigned to a LEADER consultant)."""
+    if current_user.role != "admin":
+        raise HTTPException(status_code=403, detail="Απαιτούνται δικαιώματα διαχειριστή")
+    since = datetime.utcnow() - timedelta(days=max(1, min(days, 90)))
+    by_prog = _rule_consultants(db)
+    leads = (db.query(CMLead)
+             .filter(CMLead.created_at >= since, CMLead.assigned_agent_id.isnot(None),
+                     CMLead.program.isnot(None), CMLead.status.notin_(["CANCEL", "DEAL"]))
+             .order_by(CMLead.created_at.desc()).all())
+    rows = []
+    for l in leads:
+        allowed = by_prog.get(l.program)
+        if not allowed or l.assigned_agent_id in allowed:
+            continue
+        names = [u.full_name for u in db.query(CMUser).filter(CMUser.id.in_(allowed)).all()]
+        rows.append({
+            "id": l.id, "name": l.name, "program": l.program, "program_title": l.program_title,
+            "source": l.source, "status": l.status,
+            "assigned_name": l.assigned_name, "auto": l.auto_assigned_at is not None,
+            "created_at": l.created_at.isoformat() + "Z" if l.created_at else None,
+            "should_be": names,
+        })
+    return {"days": days, "count": len(rows), "leads": rows}
+
+
+class AuditFix(BaseModel):
+    lead_ids: List[int]
+
+
+@router.post("/audit/fix")
+def audit_fix(
+    body: AuditFix,
+    current_user: CMUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Re-assign the given leads through the rules of their own program (weighted round-robin)."""
+    if current_user.role != "admin":
+        raise HTTPException(status_code=403, detail="Απαιτούνται δικαιώματα διαχειριστή")
+    from models_cases import CMLeadComment
+    fixed = 0
+    for lid in body.lead_ids[:300]:
+        l = db.query(CMLead).filter(CMLead.id == lid).first()
+        if not l or not l.program:
+            continue
+        old = l.assigned_name
+        u = pick_consultant_from_rules(l.program, db)
+        if not u:
+            continue
+        l.assigned_agent_id, l.assigned_name = u.id, u.full_name
+        l.auto_assigned_at = datetime.utcnow()
+        db.add(CMLeadComment(lead_id=l.id, author_name="Έλεγχος αναθέσεων",
+                             content=f"Επανάθεση από {old or '—'} σε {u.full_name} βάσει κανόνα για «{l.program}»."))
+        fixed += 1
+    db.commit()
+    return {"fixed": fixed}
+
+
 @router.get("/my-notifications")
 def my_notifications(
     since: Optional[str] = None,
