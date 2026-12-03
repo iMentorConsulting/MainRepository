@@ -75,7 +75,7 @@ function ImplementationModal({
 
   useEffect(() => {
     Promise.all([
-      fetch('/api/businesses').then(r => r.json()),
+      fetch('/api/businesses?limit=50&excludeIndividualLike=0').then(r => r.json()),
       fetch('/api/accountants').then(r => r.json()),
       fetch('/api/commissions/policies?active=true').then(r => r.json()),
     ]).then(([b, a, p]) => {
@@ -84,6 +84,24 @@ function ImplementationModal({
       setPolicies(Array.isArray(p) ? p : [])
     })
   }, [])
+
+  const [bizSearch, setBizSearch] = useState('')
+  useEffect(() => {
+    const t = setTimeout(() => {
+      fetch(`/api/businesses?limit=50&excludeIndividualLike=0&search=${encodeURIComponent(bizSearch.trim())}`)
+        .then(r => r.json())
+        .then(b => {
+          const list = Array.isArray(b) ? b : b.businesses || []
+          setBusinesses(prev => {
+            const sel = prev.find((x: any) => x.id === form.businessId)
+            return sel && !list.some((x: any) => x.id === sel.id) ? [sel, ...list] : list
+          })
+        })
+        .catch(() => {})
+    }, 300)
+    return () => clearTimeout(t)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bizSearch])
 
   const implPolicies = policies.filter((p: any) => p.appliesToImplementation)
 
@@ -124,6 +142,13 @@ function ImplementationModal({
         <form onSubmit={submit} className="space-y-4">
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">Επιχείρηση *</label>
+            <input
+              type="text"
+              value={bizSearch}
+              onChange={e => setBizSearch(e.target.value)}
+              placeholder="Αναζήτηση με επωνυμία ή ΑΦΜ…"
+              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm mb-2 focus:outline-none focus:ring-1 focus:ring-blue-500"
+            />
             <select
               value={form.businessId}
               onChange={e => setForm(f => ({ ...f, businessId: e.target.value }))}
@@ -131,7 +156,7 @@ function ImplementationModal({
             >
               <option value="">Επιλέξτε επιχείρηση</option>
               {businesses.map((b: any) => (
-                <option key={b.id} value={b.id}>{b.onomasia || b.afm}</option>
+                <option key={b.id} value={b.id}>{b.onomasia || b.afm}{b.onomasia && b.afm ? ` (${b.afm})` : ''}</option>
               ))}
             </select>
           </div>
