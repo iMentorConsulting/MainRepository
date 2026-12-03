@@ -378,6 +378,47 @@ class MaintenanceIssue(Base):
     unit = relationship("Unit")
 
 
+class MaintenanceSchedule(Base):
+    """Recurring maintenance (e.g. yearly disinfection, monthly water-filter cleaning) with reminders."""
+    __tablename__ = "maintenance_schedules"
+
+    id = Column(Integer, primary_key=True, index=True)
+    tenant = Column(String(50), nullable=False, index=True)
+    unit_id = Column(Integer, ForeignKey("units.id"), nullable=True)  # None = all units / general
+    title = Column(String(200), nullable=False)
+    category = Column(String(50), nullable=False, default="Γενικά")
+    description = Column(Text)
+    frequency_value = Column(Integer, nullable=False, default=1)
+    frequency_unit = Column(String(10), nullable=False, default="month")  # day | week | month | year
+    next_due = Column(Date, nullable=False)
+    remind_days_before = Column(Integer, default=7)
+    assignee = Column(String(200))           # technician / company
+    notify_email = Column(String(300))       # extra recipients, comma-separated
+    is_active = Column(Boolean, default=True)
+    last_reminder_due = Column(Date)         # which due date the last reminder was about
+    last_reminder_kind = Column(String(10))  # upcoming | due
+    last_reminded_on = Column(Date)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    unit = relationship("Unit")
+
+
+class MaintenanceLog(Base):
+    """History: each time a recurring maintenance was carried out."""
+    __tablename__ = "maintenance_logs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    tenant = Column(String(50), nullable=False, index=True)
+    schedule_id = Column(Integer, ForeignKey("maintenance_schedules.id"), nullable=False, index=True)
+    unit_id = Column(Integer, ForeignKey("units.id"), nullable=True)
+    done_date = Column(Date, nullable=False)
+    done_by = Column(String(200))
+    cost = Column(Float, default=0.0)
+    notes = Column(Text)
+    expense_id = Column(Integer, ForeignKey("expenses.id"), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
 class GapAlertTemplate(Base):
     __tablename__ = "gap_alert_templates"
 

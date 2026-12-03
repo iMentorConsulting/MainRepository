@@ -6,6 +6,7 @@ import {
 } from '../api'
 import { PlusIcon, PencilSquareIcon, TrashIcon, XMarkIcon, WrenchScrewdriverIcon } from '@heroicons/react/24/outline'
 import toast from 'react-hot-toast'
+import RecurringMaintenance from '../components/RecurringMaintenance'
 
 const PRIORITY = {
   urgent: { label: 'ΕΠΕΙΓΟΝ', cls: 'bg-red-100 text-red-700 border-red-300' },
@@ -223,6 +224,8 @@ export default function Maintenance() {
   const [filterPriority, setFilterPriority] = useState('')
   const [modal, setModal] = useState(null)
   const [deleting, setDeleting] = useState(null)
+  const [mode, setMode] = useState(() => { try { return localStorage.getItem('maintenance_mode') || 'issues' } catch { return 'issues' } })
+  const switchMode = (m) => { setMode(m); try { localStorage.setItem('maintenance_mode', m) } catch {} }
 
   const load = async () => {
     setLoading(true)
@@ -275,10 +278,28 @@ export default function Maintenance() {
             <p className="text-xs text-red-600 font-semibold mt-0.5">⚠️ {stats.urgent} επείγοντα ανοιχτά</p>
           )}
         </div>
-        <button onClick={() => setModal({})} className="btn-primary flex items-center gap-1">
-          <PlusIcon className="h-4 w-4" /> Νέο Πρόβλημα
-        </button>
+        {mode === 'issues' && (
+          <button onClick={() => setModal({})} className="btn-primary flex items-center gap-1">
+            <PlusIcon className="h-4 w-4" /> Νέο Πρόβλημα
+          </button>
+        )}
       </div>
+
+      {/* Section switch: breakdowns vs recurring maintenance */}
+      <div className="flex gap-4 border-b">
+        {[['issues', 'Βλάβες'], ['recurring', 'Τακτικές Συντηρήσεις']].map(([k, label]) => (
+          <button key={k} onClick={() => switchMode(k)}
+            className={`pb-2 -mb-px text-sm font-semibold border-b-2 transition-colors ${
+              mode === k ? 'border-blue-600 text-blue-700' : 'border-transparent text-gray-500 hover:text-gray-700'
+            }`}>
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {mode === 'recurring' && <RecurringMaintenance units={units} categories={categories} />}
+
+      {mode === 'issues' && (<>
 
       {/* Status tabs */}
       <div className="flex gap-1 bg-gray-100 p-1 rounded-xl">
@@ -337,6 +358,8 @@ export default function Maintenance() {
           ))}
         </div>
       )}
+
+      </>)}
 
       {modal !== null && (
         <IssueModal

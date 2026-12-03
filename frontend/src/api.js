@@ -132,6 +132,14 @@ export const updateMaintenanceStatus = (id, data) => api.patch(`/maintenance/${i
 export const deleteMaintenanceIssue = (id) => api.delete(`/maintenance/${id}`)
 export const getMaintenanceCategories = () => api.get('/maintenance/categories')
 export const getMaintenanceStats = () => api.get('/maintenance/stats')
+export const getMaintenanceSchedules = () => api.get('/maintenance/schedules')
+export const createMaintenanceSchedule = (data) => api.post('/maintenance/schedules', data)
+export const updateMaintenanceSchedule = (id, data) => api.put(`/maintenance/schedules/${id}`, data)
+export const deleteMaintenanceSchedule = (id) => api.delete(`/maintenance/schedules/${id}`)
+export const markMaintenanceDone = (id, data) => api.post(`/maintenance/schedules/${id}/done`, data)
+export const getMaintenanceLogs = (id) => api.get(`/maintenance/schedules/${id}/logs`)
+export const deleteMaintenanceLog = (logId) => api.delete(`/maintenance/schedules/logs/${logId}`)
+export const sendMaintenanceRemindersNow = () => api.post('/maintenance/schedules/remind-now')
 
 // Owners
 export const getOwners = () => api.get('/owners/')

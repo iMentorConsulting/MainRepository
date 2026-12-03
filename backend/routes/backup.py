@@ -17,6 +17,7 @@ from models import (
     Expense, Loan, Owner, MaintenanceIssue, GapAlertTemplate, SeasonalRate,
     Discount, ChannelRate, TenantSettings, EmailLog, InstallationLicense,
     ListingSnapshot, ListingRecommendation, Property, RoomType,
+    MaintenanceSchedule, MaintenanceLog,
 )
 
 router = APIRouter(prefix="/backup", tags=["backup"])
@@ -48,6 +49,8 @@ TENANT_MODELS = [
     ("expenses", Expense),
     ("loans", Loan),
     ("maintenance_issues", MaintenanceIssue),
+    ("maintenance_schedules", MaintenanceSchedule),
+    ("maintenance_logs", MaintenanceLog),
     ("gap_alert_templates", GapAlertTemplate),
     ("seasonal_rates", SeasonalRate),
     ("discounts", Discount),

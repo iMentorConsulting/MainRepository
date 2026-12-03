@@ -19,6 +19,7 @@ from routes.guest import router as guest_router
 from routes.ical import router as ical_router
 from routes.portal_admin import router as portal_admin_router
 from routes.expenses import router as expenses_router
+from routes.maintenance_schedules import router as maintenance_schedules_router
 from routes.maintenance import router as maintenance_router
 from routes.owners import router as owners_router
 from routes.pricing import router as pricing_router
@@ -911,6 +912,16 @@ _scheduler.add_job(_run_agent_sla_digest, "cron", hour=9, minute=0, id="sla_dige
 _scheduler.add_job(_run_owner_reports, "cron", day=1, hour=9, minute=30, id="owner_reports_monthly")
 _scheduler.add_job(_run_ical_sync, "interval", minutes=15, id="ical_sync_15m")
 _scheduler.add_job(_run_auto_emails, "cron", hour=9, minute=30, id="auto_emails_daily")
+def _run_maintenance_reminders():
+    try:
+        from routes.maintenance_schedules import send_reminders
+        r = send_reminders(SessionLocal)
+        print(f"[maintenance] reminders sent={r['sent']} errors={r['errors']}")
+    except Exception as e:
+        print(f"[maintenance] reminder job failed: {e}")
+
+
+_scheduler.add_job(_run_maintenance_reminders, "cron", hour=8, minute=10, id="maintenance_reminders_daily")
 _scheduler.add_job(_run_daily_backup, "cron", hour=3, minute=0, id="backup_daily_3am")
 _scheduler.add_job(_run_weekly_listing_optimizer, "cron", day_of_week="mon", hour=4, minute=30, id="listing_optimizer_weekly")
 _scheduler.start()
@@ -941,6 +952,7 @@ app.include_router(guest_router, prefix="/api")
 app.include_router(ical_router, prefix="/api")
 app.include_router(portal_admin_router, prefix="/api")
 app.include_router(expenses_router, prefix="/api")
+app.include_router(maintenance_schedules_router, prefix="/api")
 app.include_router(maintenance_router, prefix="/api")
 app.include_router(owners_router, prefix="/api")
 app.include_router(pricing_router, prefix="/api")
