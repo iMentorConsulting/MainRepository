@@ -14,6 +14,7 @@ from datetime import datetime, timedelta
 from typing import Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
@@ -90,12 +91,9 @@ class Incoming(BaseModel):
     direction: Optional[str] = "in"
 
 
-@router.post("/incoming")
-def incoming(body: Incoming, x_call_key: Optional[str] = Header(default=None), db: Session = Depends(get_db)):
-    """Called by the softphone script the moment a call rings.  Returns the match immediately."""
-    user = _user_from_key(db, x_call_key)
-    res = lookup(db, body.number)
-    key = res["key"] or re.sub(r"\D", "", body.number)[-10:]
+def _process(db: Session, user: CMUser, number: str, direction: str = "in") -> dict:
+    res = lookup(db, number)
+    key = res["key"] or re.sub(r"\D", "", number)[-10:]
     # AHK may fire twice for one ring → log once per user+number per 30 s
     recent = (db.query(CMCallEvent.id)
               .filter(CMCallEvent.user_id == user.id, CMCallEvent.number10 == key,
@@ -103,14 +101,38 @@ def incoming(body: Incoming, x_call_key: Optional[str] = Header(default=None), d
     if not recent:
         pr = res["primary"]
         db.add(CMCallEvent(
-            user_id=user.id, number=body.number[:60], number10=key, direction="out" if body.direction == "out" else "in",
+            user_id=user.id, number=number[:60], number10=key, direction="out" if direction == "out" else "in",
             source="softphone", matched=(pr["type"] if pr else "none"),
             case_id=pr["id"] if pr and pr["type"] == "case" else None,
             lead_id=(res["leads"][0]["id"] if res["leads"] else None)))
         db.commit()
     res["user"] = user.full_name
-    res["create_lead_url"] = f"{_base()}/api/cm/calls/create-lead"
     return res
+
+
+@router.post("/incoming")
+def incoming(body: Incoming, x_call_key: Optional[str] = Header(default=None), db: Session = Depends(get_db)):
+    """Called by the softphone script the moment a call rings.  Returns the match immediately."""
+    user = _user_from_key(db, x_call_key)
+    return _process(db, user, body.number, body.direction or "in")
+
+
+def _clean(v) -> str:
+    return re.sub(r"[\t\r\n]+", " ", str(v or "")).strip()
+
+
+@router.post("/incoming-text", response_class=PlainTextResponse)
+def incoming_text(number: str, x_call_key: Optional[str] = Header(default=None), db: Session = Depends(get_db)):
+    """Same as /incoming but as plain text for AutoHotkey (no JSON parsing needed).
+    First line OK; then one line per match: kind<TAB>id<TAB>name<TAB>program<TAB>status<TAB>agent<TAB>url
+    (cases first).  No matches → only the first line."""
+    user = _user_from_key(db, x_call_key)
+    res = _process(db, user, number)
+    lines = ["OK"]
+    for it in res["cases"] + res["leads"]:
+        lines.append("\t".join([it["type"], str(it["id"]), _clean(it["name"]), _clean(it.get("program")),
+                                _clean(it.get("status")), _clean(it.get("agent")), it["url"]]))
+    return "\n".join(lines)
 
 
 class CreateLead(BaseModel):
@@ -138,6 +160,12 @@ def create_lead(body: CreateLead, x_call_key: Optional[str] = Header(default=Non
                          content=f"Δημιουργήθηκε από εισερχόμενη κλήση ({body.number}) — {user.full_name}."))
     db.commit()
     return {"created": True, "lead_id": lead.id, "url": f"{_base()}/leads?open={lead.id}"}
+
+
+@router.post("/create-lead-text", response_class=PlainTextResponse)
+def create_lead_text(number: str, x_call_key: Optional[str] = Header(default=None), db: Session = Depends(get_db)):
+    r = create_lead(CreateLead(number=number), x_call_key, db)
+    return r.get("url") or ""
 
 
 # ── authenticated (CM UI) ────────────────────────────────────────────────────
