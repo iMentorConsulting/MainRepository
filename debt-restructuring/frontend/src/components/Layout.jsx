@@ -17,6 +17,7 @@ import {
   BuildingOfficeIcon,
   SparklesIcon,
   InboxIcon,
+  PhoneArrowDownLeftIcon,
 } from '@heroicons/react/24/outline'
 import { toast } from 'react-hot-toast'
 import { hangupCall, getPayrollTargets } from '../api'
@@ -34,6 +35,7 @@ const GREEK_NAME = {
 const nav = [
   { to: '/leads', label: 'Leads', Icon: UserGroupIcon },
   { to: '/inbox', label: 'Εισερχόμενα', Icon: InboxIcon, badge: true },
+  { to: '/calls', label: 'Κλήσεις (pop-up)', Icon: PhoneArrowDownLeftIcon },
   { to: '/', label: 'Υποθέσεις', Icon: HomeIcon, exact: true },
   { to: '/cases/new', label: 'Νέα Υπόθεση', Icon: PlusCircleIcon },
   { to: '/quick-quote', label: 'Γρήγορη Ανάλυση', Icon: BoltIcon },

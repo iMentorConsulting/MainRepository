@@ -7,7 +7,7 @@ from dotenv import load_dotenv
 
 from database import engine, Base
 from models import Case, AppConfig, Lead, IrisPayment, ThemisSession, FinancePayment
-from routers import cases, statistics, public, config, leads, auth, external, payments, notifications, themis, analytics, finance, accountants, inbox as inbox_router
+from routers import cases, statistics, public, config, leads, auth, external, payments, notifications, themis, analytics, finance, accountants, inbox as inbox_router, calls as calls_router
 from routers import finance_intake as finance_intake_router
 from auth_utils import get_current_user, require_admin
 
@@ -231,6 +231,21 @@ def run_migrations():
             except Exception:
                 pass
 
+        # Incoming-call lookup: normalised phone columns (+ indexes); values are backfilled below
+        for col_ddl in [
+            "ALTER TABLE leads ADD COLUMN phone10 VARCHAR",
+            "ALTER TABLE leads ADD COLUMN phone2_10 VARCHAR",
+            "ALTER TABLE cases ADD COLUMN client_phone10 VARCHAR",
+            "CREATE INDEX IF NOT EXISTS ix_leads_phone10 ON leads (phone10)",
+            "CREATE INDEX IF NOT EXISTS ix_leads_phone2_10 ON leads (phone2_10)",
+            "CREATE INDEX IF NOT EXISTS ix_cases_client_phone10 ON cases (client_phone10)",
+        ]:
+            try:
+                conn.execute(text(col_ddl))
+                conn.commit()
+            except Exception:
+                pass
+
         # Unified Inbox
         for col_ddl in ["ALTER TABLE leads ADD COLUMN last_inbound_at DATETIME"]:
             try:
@@ -296,6 +311,33 @@ def backfill_unicode_comments():
 
 backfill_unicode_comments()
 
+
+def backfill_phone10():
+    """Fill phone10 / phone2_10 / client_phone10 for rows that pre-date the columns (idempotent, batched)."""
+    from models import phone_last10
+    jobs = [("leads", "phone", "phone10", "phone2", "phone2_10"), ("cases", "client_phone", "client_phone10", None, None)]
+    with engine.connect() as conn:
+        for table, src, dst, src2, dst2 in jobs:
+            try:
+                cols = f"id, {src}" + (f", {src2}" if src2 else "")
+                while True:
+                    rows = conn.execute(text(f"SELECT {cols} FROM {table} WHERE {dst} IS NULL LIMIT 2000")).fetchall()
+                    if not rows:
+                        break
+                    for r in rows:
+                        sets = f"{dst} = :a" + (f", {dst2} = :b" if dst2 else "")
+                        params = {"id": r[0], "a": phone_last10(r[1])}
+                        if dst2:
+                            params["b"] = phone_last10(r[2])
+                        conn.execute(text(f"UPDATE {table} SET {sets} WHERE id = :id"), params)
+                    conn.commit()
+            except Exception as e:
+                logger.warning(f"[phone10 backfill] {table}: {e}")
+                conn.rollback()
+
+
+backfill_phone10()
+
 app.include_router(auth.router)
 app.include_router(cases.router)
 app.include_router(statistics.router)
@@ -311,6 +353,8 @@ app.include_router(finance.router)
 app.include_router(finance.api_router)
 app.include_router(accountants.router)
 app.include_router(inbox_router.router)
+app.include_router(calls_router.router)
+app.include_router(calls_router.router, prefix="/api")   # same endpoints under /api/calls (if the portal proxies /api)
 app.include_router(finance_intake_router.router)
 
 

@@ -52,6 +52,7 @@ def populate(eng):
         s.add(models.InboxMessage(lead_id=1, channel="email", direction="in", external_id="g1", mailbox="help@i-mentor.gr",
                                   conversation_ref="t1", contact="d@x.gr", subject="Θέμα", text="Γεια σας",
                                   attachments=[{"name": "a.pdf"}], ts=t, rfc_message_id="<a-b@x>"))
+        s.add(models.CallEvent(employee="SOFIA", number="6971234567", number10="6971234567", matched="lead", lead_id=1, created_at=t))
         s.add(models.AccountantAssignment(employee="STELLA", accountant_id="A1", notes="n"))
         s.commit()
 

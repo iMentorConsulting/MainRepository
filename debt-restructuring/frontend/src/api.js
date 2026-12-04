@@ -206,6 +206,12 @@ export const exportData = async () => {
   URL.revokeObjectURL(url)
 }
 
+// Incoming-call pop-up (softphone script)
+export const getCallKey = () => api.get('/calls/my-key')
+export const regenerateCallKey = () => api.post('/calls/my-key/regenerate')
+export const lookupCallNumber = (number) => api.get('/calls/lookup', { params: { number } })
+export const getRecentCalls = () => api.get('/calls/recent')
+
 // Unified Inbox (Viber + email)
 export const getInboxSummary = (afterId) => api.get('/inbox/summary', { params: afterId != null ? { after_id: afterId } : {} })
 export const getInboxConversations = (params) => api.get('/inbox/conversations', { params })

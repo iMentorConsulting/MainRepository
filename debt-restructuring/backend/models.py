@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, Float, String, Text, DateTime, JSON, Boolean, UniqueConstraint
+from sqlalchemy import Column, Integer, Float, String, Text, DateTime, JSON, Boolean, UniqueConstraint, event
 from database import Base
 from datetime import datetime
 import secrets
@@ -21,6 +21,7 @@ class Case(Base):
     # Client info
     client_name = Column(String, nullable=False)
     client_phone = Column(String, default="")
+    client_phone10 = Column(String, index=True, default="")   # last 10 digits, kept in sync (incoming-call lookup)
     client_email = Column(String, default="")
 
     # Employee who created/owns the case
@@ -107,6 +108,8 @@ class Lead(Base):
     next_call_sheet = Column(String, default="")
     total_debt = Column(String, default="")
     phone = Column(String, default="", index=True)
+    phone10 = Column(String, index=True, default="")     # last 10 digits of phone / phone2, kept in sync
+    phone2_10 = Column(String, index=True, default="")   #   (incoming-call lookup)
     email = Column(String, default="")
     offer_sent = Column(Boolean, default=False)
     offer_sent_date = Column(String, default="")
@@ -337,3 +340,38 @@ class AccountantAssignment(Base):
     notes = Column(Text, default="")
     assigned_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class CallEvent(Base):
+    """One row per ring recognised by the softphone pop-up script (de-duplicated per employee+number / 30 s)."""
+    __tablename__ = "call_events"
+    id = Column(Integer, primary_key=True, index=True)
+    employee = Column(String, nullable=False, index=True)
+    number = Column(String, default="")
+    number10 = Column(String, index=True, default="")
+    direction = Column(String, default="in")           # in | out
+    source = Column(String, default="softphone")
+    matched = Column(String, default="none")           # case | lead | none
+    case_id = Column(Integer, nullable=True)
+    lead_id = Column(Integer, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, index=True)
+
+
+def phone_last10(value) -> str:
+    """Last 10 digits of a phone number; '' when it has fewer than 10 digits."""
+    import re
+    d = re.sub(r"\D", "", str(value or ""))
+    return d[-10:] if len(d) >= 10 else ""
+
+
+@event.listens_for(Lead, "before_insert")
+@event.listens_for(Lead, "before_update")
+def _lead_phone10(mapper, connection, target):
+    target.phone10 = phone_last10(target.phone)
+    target.phone2_10 = phone_last10(target.phone2)
+
+
+@event.listens_for(Case, "before_insert")
+@event.listens_for(Case, "before_update")
+def _case_phone10(mapper, connection, target):
+    target.client_phone10 = phone_last10(target.client_phone)

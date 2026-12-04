@@ -25,6 +25,7 @@ import LogistisAdmin from './pages/LogistisAdmin'
 import NotificationListener from './components/NotificationListener'
 import { InboxProvider } from './components/InboxContext'
 import Inbox from './pages/Inbox'
+import Calls from './pages/Calls'
 import { loginUser } from './api'
 
 const SESSION_MS = 8 * 60 * 60 * 1000  // 8 hours
@@ -106,6 +107,7 @@ export default function App() {
             <Route path="/winback" element={<Winback currentEmployee={auth.employee} />} />
             <Route path="/leads" element={<Leads currentEmployee={auth.employee} />} />
             <Route path="/inbox" element={<Inbox currentEmployee={auth.employee} />} />
+            <Route path="/calls" element={<Calls currentEmployee={auth.employee} />} />
             <Route path="/lead-lists" element={<LeadLists currentEmployee={auth.employee} />} />
             <Route path="/payments" element={<IrisPayments currentEmployee={auth.employee} />} />
             <Route path="/leads-reporting" element={<LeadsReporting currentEmployee={auth.employee} />} />
