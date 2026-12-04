@@ -85,17 +85,31 @@ def stats(date_from: Optional[str] = None, date_to: Optional[str] = None,
         per[uid]["leads"].add(lid)
         per[uid]["by_day"][d.isoformat()].add(lid)
         per[uid]["kinds"][kind] += 1
+    all_ids = {lid for p_ in per.values() for lid in p_["leads"]}
+    progs = {}
+    if all_ids:
+        for lid, prog in db.query(CMLead.id, CMLead.program).filter(CMLead.id.in_(list(all_ids))).all():
+            progs[lid] = (prog or "").strip() or "Χωρίς πρόγραμμα"
+    total_prog = defaultdict(int)
     rows = []
     for u in users:
         if not u.is_active and not per[u.id]["leads"]:
             continue
         p = per[u.id]
+        bp = defaultdict(int)
+        for lid in p["leads"]:
+            bp[progs.get(lid, "Χωρίς πρόγραμμα")] += 1
         rows.append({"user_id": u.id, "name": u.full_name, "leads": len(p["leads"]),
+                     "by_program": dict(sorted(bp.items(), key=lambda kv: -kv[1])),
                      "by_day": {d: len(v) for d, v in p["by_day"].items()},
                      "kinds": {k: p["kinds"].get(k, 0) for k in KINDS}})
     rows.sort(key=lambda r: -r["leads"])
     all_leads = {lid for _, lid, *_ in ev}
+    if all_leads:
+        for lid, prog in db.query(CMLead.id, CMLead.program).filter(CMLead.id.in_(list(all_leads))).all():
+            total_prog[(prog or "").strip() or "Χωρίς πρόγραμμα"] += 1
     return {"from": a.isoformat(), "to": b.isoformat(), "days": days, "rows": rows, "unique_leads": len(all_leads),
+            "by_program": dict(sorted(total_prog.items(), key=lambda kv: -kv[1])),
             "note": "Οι αλλαγές status/reminder καταγράφονται από την ενεργοποίηση της δυνατότητας και μετά· σχόλια και μηνύματα φαίνονται και για παλαιότερες ημέρες."}
 
 

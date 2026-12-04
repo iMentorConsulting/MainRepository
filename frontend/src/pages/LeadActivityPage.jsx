@@ -58,6 +58,11 @@ export default function LeadActivityPage() {
         {loading && <span className="text-xs text-gray-400">Φόρτωση…</span>}
         {data && <span className="ml-auto text-sm text-gray-700">Σύνολο μοναδικών leads: <b>{data.unique_leads}</b></span>}
       </div>
+      {data?.by_program && Object.keys(data.by_program).length > 0 && (
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          {Object.entries(data.by_program).map(([p, n]) => <span key={p} className="text-xs px-2 py-1 rounded-full bg-violet-50 text-violet-800 border border-violet-200">{p}: <b>{n}</b></span>)}
+        </div>
+      )}
 
       {data && (
         <div className="mt-4 bg-white border rounded-lg overflow-x-auto">
@@ -67,6 +72,7 @@ export default function LeadActivityPage() {
                 <th className="text-left px-3 py-2">Σύμβουλος</th>
                 <th className="px-3 py-2 text-right">Leads</th>
                 <th className="px-3 py-2 w-40"></th>
+                <th className="px-3 py-2 text-left">Προγράμματα</th>
                 <th className="px-2 py-2">Σχόλια</th><th className="px-2 py-2">Status</th>
                 <th className="px-2 py-2">Reminder</th><th className="px-2 py-2">Μηνύματα</th>
                 {showDays && days.map(d => <th key={d} className="px-2 py-2 whitespace-nowrap font-normal">{dayLabel(d)}</th>)}
@@ -78,6 +84,11 @@ export default function LeadActivityPage() {
                   <td className="px-3 py-2 font-medium">{r.name}</td>
                   <td className="px-3 py-2 text-right"><button onClick={() => open(r, null)} className="font-bold text-blue-700 hover:underline">{r.leads}</button></td>
                   <td className="px-3 py-2"><div className="h-2 bg-gray-100 rounded"><div className="h-2 bg-blue-500 rounded" style={{ width: `${(r.leads / max) * 100}%` }} /></div></td>
+                  <td className="px-3 py-2">
+                    <div className="flex flex-wrap gap-1">
+                      {Object.entries(r.by_program || {}).map(([p, n]) => <span key={p} className="text-[11px] px-1.5 py-0.5 rounded bg-violet-50 text-violet-800 border border-violet-200 whitespace-nowrap">{p} <b>{n}</b></span>)}
+                    </div>
+                  </td>
                   {['comment', 'status', 'reminder', 'message'].map(k => <td key={k} className="px-2 py-2 text-center text-gray-600">{r.kinds[k] || '–'}</td>)}
                   {showDays && days.map(d => (
                     <td key={d} className="px-2 py-2 text-center">
@@ -86,7 +97,7 @@ export default function LeadActivityPage() {
                   ))}
                 </tr>
               ))}
-              {data.rows.length === 0 && <tr><td colSpan={8} className="px-3 py-6 text-center text-gray-400">Καμία δραστηριότητα στην περίοδο.</td></tr>}
+              {data.rows.length === 0 && <tr><td colSpan={9} className="px-3 py-6 text-center text-gray-400">Καμία δραστηριότητα στην περίοδο.</td></tr>}
             </tbody>
           </table>
           <div className="px-3 py-2 text-[11px] text-gray-400 border-t">{data.note}</div>
