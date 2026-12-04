@@ -39,6 +39,7 @@ from routes.cm_webhook import router_public as cm_webhook_public_router, router_
 from followup import router_admin as followup_admin_router, router_public as followup_public_router
 from dypa_apd import router as dypa_apd_router, router_public as dypa_apd_public_router
 from calls import router as calls_router
+from lead_activity import router as lead_activity_router
 from comms import router as comms_router
 from auto_messages import router as auto_messages_router
 from inbox import router as inbox_router, router_public as inbox_public_router
@@ -1247,6 +1248,7 @@ app.include_router(followup_public_router)
 app.include_router(dypa_apd_router)
 app.include_router(dypa_apd_public_router)
 app.include_router(calls_router)
+app.include_router(lead_activity_router)
 app.include_router(comms_router)
 app.include_router(auto_messages_router)
 app.include_router(inbox_router)

@@ -1147,6 +1147,7 @@ def update_lead(
     l = db.query(CMLead).filter(CMLead.id == lead_id).first()
     if not l:
         raise HTTPException(status_code=404, detail="Το lead δεν βρέθηκε")
+    _before_status, _before_rem = l.status, l.next_call_date
     for field, val in req.dict(exclude_unset=True).items():
         if field == "afm":
             val = normalize_afm(val)
@@ -1172,6 +1173,16 @@ def update_lead(
             l.source = "Facebook"
         elif re.search(r'\bTIKTOK\b', upper):
             l.source = "TikTok"
+    try:
+        from models_cases import CMLeadActivity
+        if l.status != _before_status:
+            db.add(CMLeadActivity(lead_id=l.id, user_id=current_user.id, kind="status",
+                                  detail=f"{_before_status} → {l.status}"[:200]))
+        if l.next_call_date != _before_rem:
+            db.add(CMLeadActivity(lead_id=l.id, user_id=current_user.id, kind="reminder",
+                                  detail=f"{_before_rem} → {l.next_call_date}"[:200]))
+    except Exception:
+        pass
     db.commit()
     db.refresh(l)
 

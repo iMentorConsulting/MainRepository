@@ -53,6 +53,7 @@ const navSections = [
   { key: 'analytics', title: 'Αναλύσεις', items: [
     { to: '/analytics', label: 'Αναλυτικά', Icon: ChartBarIcon },
     { to: '/leads-stats', label: 'Leads — Στατιστικά', Icon: ChartBarSquareIcon, adminOnly: true },
+    { to: '/lead-activity', label: 'Επεξεργασία leads', Icon: ChartBarSquareIcon, adminOnly: true },
     { to: '/revenue', label: 'Προβλέψεις Εισπράξεων', Icon: BanknotesIcon, adminOnly: true },
   ] },
   { key: 'leads', title: 'Leads — Αυτοματισμοί', items: [

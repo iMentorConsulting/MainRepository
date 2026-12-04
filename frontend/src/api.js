@@ -427,3 +427,5 @@ export const getCallsForLead = (id) => api.get(`/api/cm/calls/for-lead/${id}`).t
 export const getCallsForCase = (id) => api.get(`/api/cm/calls/for-case/${id}`).then(r => r.data)
 export const updateCallEvent = (id, data) => api.put(`/api/cm/calls/event/${id}`, data).then(r => r.data)
 export const addManualCall = (data) => api.post('/api/cm/calls/manual', data).then(r => r.data)
+export const getLeadActivityStats = (params) => api.get('/api/cm/lead-activity/stats', { params }).then(r => r.data)
+export const getLeadActivityDetail = (params) => api.get('/api/cm/lead-activity/detail', { params }).then(r => r.data)

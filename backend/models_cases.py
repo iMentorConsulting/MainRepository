@@ -1126,3 +1126,15 @@ class CMCallEvent(Base):
     noted_at = Column(DateTime, nullable=True)
     next_action_date = Column(Date, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow, index=True)
+
+
+class CMLeadActivity(Base):
+    """Who changed a lead's status / reminder date (comments and sent messages are read from their own tables)."""
+    __tablename__ = "cm_lead_activity"
+
+    id = Column(Integer, primary_key=True, index=True)
+    lead_id = Column(Integer, nullable=False, index=True)
+    user_id = Column(Integer, nullable=True, index=True)
+    kind = Column(String(20), nullable=False)      # status | reminder
+    detail = Column(String(200))
+    created_at = Column(DateTime, default=datetime.utcnow, index=True)
