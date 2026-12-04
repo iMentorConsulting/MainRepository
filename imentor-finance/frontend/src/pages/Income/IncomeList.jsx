@@ -118,6 +118,7 @@ export default function IncomeList() {
   const [workStatusOptions, setWorkStatusOptions] = useState([]);
   const [crossOrgSAs, setCrossOrgSAs] = useState([]);
   const crossOrgTimer = useRef(null);
+  const [saModal, setSaModal] = useState({ open: false, sa: null, loading: false });
 
   const buildParams = useCallback(() => {
     const params = Object.fromEntries(Object.entries(filters).filter(([, v]) => v !== ''));
@@ -206,6 +207,16 @@ export default function IncomeList() {
   };
 
   const navigate = useNavigate();
+
+  const openSAModal = async (r) => {
+    setSaModal({ open: true, sa: null, loading: true });
+    try {
+      const res = await api.get(`/service-agreements/${r.service_agreement_id}`);
+      setSaModal({ open: true, sa: res.data, loading: false });
+    } catch {
+      setSaModal({ open: true, sa: null, loading: false });
+    }
+  };
 
   const clearFilters = () => {
     setFilters({ service_type: '', search: '', page: 1 });
@@ -547,7 +558,7 @@ export default function IncomeList() {
                   <td className="td">
                     <div className="flex items-center gap-1">
                       {r.service_agreement_id && (
-                        <button title="Συμφωνία Πελάτη" onClick={() => navigate(`/service-agreements?search=${encodeURIComponent(r.customer_name || '')}`)}
+                        <button title="Συμφωνία Πελάτη" onClick={() => openSAModal(r)}
                           style={{ fontSize: 10, fontWeight: 700, background: '#e0e7ff', color: '#4338ca', borderRadius: 4, padding: '2px 5px', whiteSpace: 'nowrap', cursor: 'pointer', border: '1px solid #c7d2fe' }}>
                           ΣΥΜ
                         </button>
@@ -601,6 +612,85 @@ export default function IncomeList() {
           <button className="btn-secondary" onClick={() => setDeleteId(null)}>Ακύρωση</button>
           <button className="btn-danger" onClick={() => handleDelete(deleteId)}>Διαγραφή</button>
         </div>
+      </Modal>
+
+      <Modal open={saModal.open} onClose={() => setSaModal({ open: false, sa: null, loading: false })} title="Συμφωνία Πελάτη" size="md">
+        {saModal.loading && <div className="text-center py-8 text-slate-400">Φόρτωση…</div>}
+        {!saModal.loading && !saModal.sa && <div className="text-center py-8 text-slate-400">Δεν βρέθηκε συμφωνία.</div>}
+        {!saModal.loading && saModal.sa && (() => {
+          const sa = saModal.sa;
+          const fmtSA = n => n != null && n !== '' ? Number(n).toLocaleString('el-GR', { minimumFractionDigits: 0, maximumFractionDigits: 2 }) + ' €' : '—';
+          const fmtD = d => d ? new Date(d + 'T00:00:00').toLocaleDateString('el-GR') : '—';
+          const Row = ({ label, value }) => (
+            <div className="flex justify-between gap-4 py-1.5 border-b border-slate-50 last:border-0">
+              <span className="text-xs text-slate-400 shrink-0">{label}</span>
+              <span className="text-xs font-medium text-slate-700 text-right">{value || '—'}</span>
+            </div>
+          );
+          const collected = parseFloat(sa.amount_collected_total || 0);
+          const target = parseFloat(sa.amount_application || 0) + parseFloat(sa.amount_implementation || 0);
+          const pct = target > 0 ? Math.round(collected / target * 100) : 0;
+          return (
+            <div className="space-y-4">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <div className="font-bold text-slate-800 text-sm">{sa.customer_name}</div>
+                  {sa.vat_number && <div className="text-xs text-slate-400 mt-0.5">ΑΦΜ {sa.vat_number}</div>}
+                </div>
+                <div className="text-right shrink-0">
+                  <span className="text-xs font-bold px-2 py-1 rounded-full" style={{ background: '#e0e7ff', color: '#4338ca' }}>{sa.status || '—'}</span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-x-6">
+                <div>
+                  <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wide mb-1">Οικονομικά</div>
+                  <Row label="Ποσό Αίτησης" value={fmtSA(sa.amount_application)} />
+                  <Row label="Ποσό Υλοποίησης" value={fmtSA(sa.amount_implementation)} />
+                  <Row label="Εισπράχθηκε" value={fmtSA(sa.amount_collected_total)} />
+                  {target > 0 && (
+                    <div className="mt-2">
+                      <div className="flex justify-between text-[10px] text-slate-400 mb-0.5">
+                        <span>Πρόοδος</span><span>{pct}%</span>
+                      </div>
+                      <div className="h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                        <div className="h-full rounded-full" style={{ width: `${Math.min(pct,100)}%`, background: pct >= 100 ? '#10b981' : '#6366f1' }} />
+                      </div>
+                    </div>
+                  )}
+                </div>
+                <div>
+                  <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wide mb-1">Λεπτομέρειες</div>
+                  <Row label="Υπηρεσία" value={sa.service_type} />
+                  <Row label="Έγκριση" value={fmtD(sa.approval_date)} />
+                  <Row label="Deadline" value={fmtD(sa.completion_deadline)} />
+                  <Row label="Ύψος Επένδυσης" value={fmtSA(sa.investment_height)} />
+                </div>
+              </div>
+
+              <div>
+                <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wide mb-1">Συνεργάτες</div>
+                <Row label="Σύμβουλος" value={sa.sales_agent} />
+                <Row label="Φάκελος" value={sa.folder_agent} />
+                <Row label="Πηγή" value={sa.source_referral} />
+                <Row label="Κατηγορία" value={sa.targeting_category} />
+              </div>
+
+              {sa.description && (
+                <div>
+                  <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wide mb-1">Σημειώσεις</div>
+                  <p className="text-xs text-slate-600 whitespace-pre-wrap">{sa.description}</p>
+                </div>
+              )}
+
+              <div className="flex justify-end pt-2 border-t border-slate-100">
+                <button className="btn-secondary btn-sm" onClick={() => { setSaModal({ open: false, sa: null, loading: false }); navigate(`/service-agreements?search=${encodeURIComponent(sa.customer_name || '')}`); }}>
+                  Άνοιγμα στις Συμφωνίες →
+                </button>
+              </div>
+            </div>
+          );
+        })()}
       </Modal>
     </div>
   );
