@@ -102,14 +102,14 @@ export function buildEligibilityAdviceEmailHtml(params: {
   investmentAmount?: number | null
   customMessage?: string | null
   imentorLogoUrl?: string | null
-  // Section B's questions — defaults to DEFAULT_ADVICE_QUESTIONS when
-  // omitted/empty.
+  // Section B questions — defaults to DEFAULT_ADVICE_QUESTIONS when
+  // omitted; an empty array removes the whole reply box.
   questions?: string[]
   // See buildProspectProgramEmailHtml: no match, but the program accepts υπό ίδρυση businesses.
   newBusiness?: { note: string | null } | null
 }): string {
   const { businessName, program, matchReasons, ermisDiscussedAmount, investmentAmount, customMessage, imentorLogoUrl, newBusiness } = params
-  const questions = params.questions && params.questions.length > 0 ? params.questions : DEFAULT_ADVICE_QUESTIONS
+  const questions = params.questions ?? DEFAULT_ADVICE_QUESTIONS
   const name = businessName || 'Αγαπητέ/ή πελάτη'
   const isDypa = program.category === 'DYPA'
 
@@ -215,7 +215,8 @@ export function buildEligibilityAdviceEmailHtml(params: {
        </p>`
     : ''
 
-  const sectionB = `
+  // No questions (all deleted by the consultant) → omit the whole reply box.
+  const sectionB = questions.length === 0 ? '' : `
     <div style="background:#eef2ff;border:2px solid #4f46e5;border-radius:12px;padding:20px 22px;margin-top:4px;">
       <p style="margin:0 0 4px;font-size:15px;font-weight:700;color:#3730a3;">📩 Πατήστε «Απάντηση» σε αυτό το email και γράψτε μας:</p>
       <p style="margin:0 0 14px;font-size:12.5px;color:#4338ca;">(αρκεί να απαντήσετε στα ${questions.length} παρακάτω σημεία, όσο σύντομα θέλετε)</p>
