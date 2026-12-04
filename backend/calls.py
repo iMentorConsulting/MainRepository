@@ -278,7 +278,27 @@ def _history(db: Session, keys, lead_ids, case_ids, me: int) -> list:
     rows = db.query(CMCallEvent).filter(or_(*conds)).order_by(CMCallEvent.created_at.desc()).limit(200).all()
     uids = {r.user_id for r in rows if r.user_id}
     names = {u.id: u.full_name for u in db.query(CMUser).filter(CMUser.id.in_(uids)).all()} if uids else {}
-    return [_event_dict(r, names, me) for r in rows]
+    # the office line rings on several PCs at once → one logged row per consultant.
+    # Merge rows of the same number+direction within 3 minutes into ONE call.
+    groups = []
+    for r in rows:  # newest first
+        for g in groups:
+            if (g[0].number10 == r.number10 and (g[0].direction or "in") == (r.direction or "in")
+                    and r.source == g[0].source and abs((g[-1].created_at - r.created_at).total_seconds()) <= 180):
+                g.append(r)
+                break
+        else:
+            groups.append([r])
+    out = []
+    for g in groups:
+        rep = next((x for x in g if (x.note or "").strip()), None) or next((x for x in g if x.answered), None) or g[-1]
+        d = _event_dict(rep, names, me)
+        d["ring_users"] = sorted({names.get(x.user_id) for x in g if names.get(x.user_id)})
+        d["merged_ids"] = [x.id for x in g if x.id != rep.id]
+        if len(g) > 1:
+            d["handled_by"] = None
+        out.append(d)
+    return out
 
 
 @router.get("/for-lead/{lead_id}")

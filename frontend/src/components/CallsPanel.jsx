@@ -31,7 +31,9 @@ function CallCard({ c, leadMode, leadId, leadStatus, onSaved, onStatus }) {
         <b>{c.direction === 'out' ? 'Εξερχόμενη' : 'Εισερχόμενη'}</b>
         <span className="text-gray-500">{fmt(c.at)}</span>
         <span className="text-gray-400">{c.number}</span>
-        {c.handled_by && <span className="text-gray-500">· {c.handled_by}</span>}
+        {c.ring_users?.length > 1
+          ? <span className="text-gray-500" title={c.ring_users.join(', ')}>· χτύπησε σε {c.ring_users.length} συμβούλους ({c.ring_users.join(', ')})</span>
+          : c.handled_by && <span className="text-gray-500">· {c.handled_by}</span>}
         {dur(c.duration_sec) && <span className="text-gray-500">· {dur(c.duration_sec)}</span>}
         {c.answered === false && <span className="px-1.5 py-0.5 rounded bg-red-100 text-red-700">Αναπάντητη</span>}
         {c.source === 'manual' && <span className="px-1.5 py-0.5 rounded bg-gray-100 text-gray-600">χειροκίνητη</span>}
