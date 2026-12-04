@@ -1,8 +1,10 @@
-﻿; ============================================================================
-;  i-Mentor — Αναγνώριση εισερχόμενης κλήσης (PhonerLite -> CM)      AutoHotkey v1
-;  Όταν χτυπά το PhonerLite, εμφανίζει ΑΜΕΣΩΣ παράθυρο με τον πελάτη και κουμπιά
-;  "Άνοιγμα υπόθεσης" / "Άνοιγμα lead" (η υπόθεση έχει πάντα προτεραιότητα).
-;  ΡΥΘΜΙΣΗ: βάλτε το προσωπικό σας κλειδί από CM -> Κλήσεις στη γραμμή CM_KEY.
+; ============================================================================
+;  i-Mentor - Incoming call recognition (PhonerLite -> CM)          AutoHotkey v1
+;  When PhonerLite rings, shows a small window at once with the client and buttons
+;  to open the case / lead (case always has priority).
+;  SETUP: put your personal key from CM -> Calls page on the CM_KEY line.
+;  NOTE: this file is plain ASCII on purpose (Greek texts are \u escapes), so it
+;  works whatever encoding Notepad saves it with.
 ; ============================================================================
 #Persistent
 #NoEnv
@@ -10,10 +12,11 @@ SetTitleMatchMode, 2
 DetectHiddenWindows, On
 
 CM_BASE := "https://consult.i-mentor.gr"
-CM_KEY  := "ΒΑΛΤΕ_ΕΔΩ_ΤΟ_ΚΛΕΙΔΙ_ΑΠΟ_ΤΗ_ΣΕΛΙΔΑ_ΚΛΗΣΕΙΣ"
+CM_KEY  := "PUT_YOUR_KEY_HERE"
 
 lastPhone := ""
-urls := []
+curPhone := ""
+urlByHwnd := {}
 SetTimer, DetectCallPopup, 250
 return
 
@@ -31,38 +34,48 @@ IfWinExist, ahk_class TAlertDlg
     }
 }
 else
-    lastPhone := ""      ; ώστε ο ίδιος αριθμός να ξαναεμφανιστεί σε επόμενη κλήση
+    lastPhone := ""
 return
 
-; ---------------------------------------------------------------------------
+; U("...") converts \\uXXXX escapes into real Greek characters
+U(s)
+{
+    out := ""
+    pos := 1
+    while (p := RegExMatch(s, "\\u([0-9A-Fa-f]{4})", mm, pos))
+    {
+        out .= SubStr(s, pos, p - pos) . Chr("0x" . mm1)
+        pos := p + 6
+    }
+    return out . SubStr(s, pos)
+}
+
 ShowCall(phone)
 {
-    global CM_BASE, CM_KEY, urls, curPhone
+    global CM_BASE, CM_KEY, curPhone
     curPhone := phone
-    ; 1) άμεσο παράθυρο με τον αριθμό, ώστε να φαίνεται αμέσως
     BuildGui(phone, "", true)
-    ; 2) αναγνώριση από το CM
     resp := HttpPost(CM_BASE . "/api/cm/calls/incoming-text?number=" . phone, CM_KEY)
     BuildGui(phone, resp, false)
 }
 
 BuildGui(phone, resp, loading)
 {
-    global urls, CM_BASE
-    urls := []
+    global urlByHwnd
+    urlByHwnd := {}
     Gui, Call:Destroy
-    Gui, Call:+AlwaysOnTop +ToolWindow +LastFound
+    Gui, Call:+AlwaysOnTop +ToolWindow
     Gui, Call:Color, FFFFFF
     Gui, Call:Font, s11 Bold, Segoe UI
-    Gui, Call:Add, Text, w380, Εισερχόμενη κλήση: %phone%
+    Gui, Call:Add, Text, w380, % U("\u0395\u03B9\u03C3\u03B5\u03C1\u03C7\u03CC\u03BC\u03B5\u03BD\u03B7 \u03BA\u03BB\u03AE\u03C3\u03B7: ") . phone
     Gui, Call:Font, s10 Norm, Segoe UI
     if (loading)
     {
-        Gui, Call:Add, Text, w380 cGray, Αναζήτηση πελάτη…
+        Gui, Call:Add, Text, w380 cGray, % U("\u0391\u03BD\u03B1\u03B6\u03AE\u03C4\u03B7\u03C3\u03B7 \u03C0\u03B5\u03BB\u03AC\u03C4\u03B7\u2026")
     }
     else if (resp = "")
     {
-        Gui, Call:Add, Text, w380 cRed, Δεν υπήρξε απάντηση από το CM (έλεγχος κλειδιού/δικτύου).
+        Gui, Call:Add, Text, w380 cRed, % U("\u039A\u03B1\u03BC\u03AF\u03B1 \u03B1\u03C0\u03AC\u03BD\u03C4\u03B7\u03C3\u03B7 \u03B1\u03C0\u03CC \u03C4\u03BF CM (\u03AD\u03BB\u03B5\u03B3\u03C7\u03BF\u03C2 \u03BA\u03BB\u03B5\u03B9\u03B4\u03B9\u03BF\u03CD/\u03B4\u03B9\u03BA\u03C4\u03CD\u03BF\u03C5).")
     }
     else
     {
@@ -73,7 +86,7 @@ BuildGui(phone, resp, loading)
             {
                 if (A_LoopField != "OK")
                 {
-                    Gui, Call:Add, Text, w380 cRed, Σφάλμα: %A_LoopField%
+                    Gui, Call:Add, Text, w380 cRed, % U("\u03A3\u03C6\u03AC\u03BB\u03BC\u03B1: ") . A_LoopField
                     break
                 }
                 continue
@@ -82,32 +95,36 @@ BuildGui(phone, resp, loading)
             if (f.MaxIndex() < 7)
                 continue
             n++
-            urls[n] := f[7]
-            label := (f[1] = "case" ? "ΥΠΟΘΕΣΗ" : "LEAD") . "  —  " . f[3] . "`n" . f[4] . "  ·  " . f[5] . (f[6] != "" ? "  ·  " . f[6] : "")
-            Gui, Call:Add, Button, w380 h46 vBtn%n% gOpenItem, %label%
+            kind := (f[1] = "case") ? U("\u03A5\u03A0\u039F\u0398\u0395\u03A3\u0397") : "LEAD"
+            label := kind . "  -  " . f[3] . "`n" . f[4] . "  |  " . f[5]
+            if (f[6] != "")
+                label .= "  |  " . f[6]
+            Gui, Call:Add, Button, w380 h46 gOpenItem HwndhBtn, %label%
+            urlByHwnd[hBtn + 0] := f[7]
         }
         if (n = 0)
         {
-            Gui, Call:Add, Text, w380, Άγνωστος αριθμός — δεν βρέθηκε υπόθεση ή lead.
-            Gui, Call:Add, Button, w380 h34 gNewLead, Νέο lead με αυτόν τον αριθμό
+            Gui, Call:Add, Text, w380, % U("\u0386\u03B3\u03BD\u03C9\u03C3\u03C4\u03BF\u03C2 \u03B1\u03C1\u03B9\u03B8\u03BC\u03CC\u03C2 \u2014 \u03B4\u03B5\u03BD \u03B2\u03C1\u03AD\u03B8\u03B7\u03BA\u03B5 \u03C5\u03C0\u03CC\u03B8\u03B5\u03C3\u03B7 \u03AE lead.")
+            Gui, Call:Add, Button, w380 h34 gNewLead, % U("\u039D\u03AD\u03BF lead \u03BC\u03B5 \u03B1\u03C5\u03C4\u03CC\u03BD \u03C4\u03BF\u03BD \u03B1\u03C1\u03B9\u03B8\u03BC\u03CC")
         }
     }
-    Gui, Call:Add, Button, w380 h26 gCallClose, Κλείσιμο (Esc)
+    Gui, Call:Add, Button, w380 h26 gCallClose, % U("\u039A\u03BB\u03B5\u03AF\u03C3\u03B9\u03BC\u03BF (Esc)")
     px := A_ScreenWidth - 420
-    Gui, Call:Show, x%px% y60 NoActivate, i-Mentor — Κλήση
+    Gui, Call:Show, x%px% y60 NoActivate, i-Mentor
     SetTimer, CallClose, -90000
 }
-return
 
 OpenItem:
-RegExMatch(A_GuiControl, "\d+", idx)
-Run, % urls[idx]
+MouseGetPos, , , , ctl, 2
+target := urlByHwnd[ctl + 0]
+if (target != "")
+    Run, %target%
 Gui, Call:Destroy
 return
 
 NewLead:
 u := HttpPost(CM_BASE . "/api/cm/calls/create-lead-text?number=" . curPhone, CM_KEY)
-if (u != "")
+if (SubStr(u, 1, 4) = "http")
     Run, %u%
 Gui, Call:Destroy
 return
@@ -117,7 +134,6 @@ CallGuiEscape:
 Gui, Call:Destroy
 return
 
-; ---------------------------------------------------------------------------
 HttpPost(url, key)
 {
     try
@@ -136,8 +152,8 @@ HttpPost(url, key)
         return ""
 }
 
-; ============================ ΥΠΑΡΧΟΝΤΑ ΣΥΝΤΟΜΕΥΣΕΙΣ ============================
-F11::  ; Κλήση αριθμού που έχετε επιλέξει (AnyDesk-friendly)
+; ============================ EXISTING SHORTCUT ============================
+F11::  ; dial the selected number with PhonerLite
 OldClipboard := ClipboardAll
 Clipboard := ""
 Send ^c
@@ -152,7 +168,7 @@ if RegExMatch(number, "^30\d{10}$") {
 } else if RegExMatch(number, "^\d{10}$") {
     ; keep as is
 } else {
-    MsgBox, ⚠️ Invalid phone number format: "%number%"
+    MsgBox, Invalid phone number format: "%number%"
     return
 }
 
@@ -171,6 +187,6 @@ if WinExist("ahk_class TMainForm")
 }
 else
 {
-    MsgBox, ⚠️ PhonerLite window (TMainForm) not found.
+    MsgBox, PhonerLite window (TMainForm) not found.
 }
 return
