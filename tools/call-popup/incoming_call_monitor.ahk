@@ -12,7 +12,9 @@ SetTitleMatchMode, 2
 DetectHiddenWindows, On
 
 CM_BASE := "https://consult.i-mentor.gr"
+CM_API  := "/api/cm/calls"      ; path of the call endpoints on the server
 CM_KEY  := "PUT_YOUR_KEY_HERE"
+CANCEL_STATUS := "CANCEL"       ; leads with this status are hidden (shown only as "+N more")
 
 lastPhone := ""
 curPhone := ""
@@ -53,10 +55,10 @@ U(s)
 
 ShowCall(phone)
 {
-    global CM_BASE, CM_KEY, curPhone
+    global CM_BASE, CM_API, CM_KEY, curPhone
     curPhone := phone
     BuildGui(phone, "", true)
-    resp := HttpPost(CM_BASE . "/api/cm/calls/incoming-text?number=" . phone, CM_KEY)
+    resp := HttpPost(CM_BASE . CM_API . "/incoming-text?number=" . phone, CM_KEY)
     BuildGui(phone, resp, false)
 }
 
@@ -109,7 +111,7 @@ DrawRow(it, ByRef y, color)
 
 BuildGui(phone, resp, loading)
 {
-    global urlByHwnd
+    global urlByHwnd, CANCEL_STATUS
     urlByHwnd := {}
     Gui, Call:Destroy
     Gui, Call:+AlwaysOnTop +ToolWindow -Caption +Border
@@ -148,7 +150,7 @@ BuildGui(phone, resp, loading)
                 it := {kind: f[1], name: f[3], prog: f[4], status: f[5], agent: f[6], url: f[7]}
                 if (f[1] = "case")
                     cases.Push(it)
-                else if (f[5] = "CANCEL")
+                else if (f[5] = CANCEL_STATUS)
                     canc.Push(it)
                 else
                     leads.Push(it)
@@ -248,7 +250,7 @@ Gui, Call:Destroy
 return
 
 NewLead:
-u := HttpPost(CM_BASE . "/api/cm/calls/create-lead-text?number=" . curPhone, CM_KEY)
+u := HttpPost(CM_BASE . CM_API . "/create-lead-text?number=" . curPhone, CM_KEY)
 if (SubStr(u, 1, 4) = "http")
     Run, %u%
 Gui, Call:Destroy
