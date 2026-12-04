@@ -39,7 +39,7 @@ export default function InboxNotifier() {
           beep()
           fresh.slice(0, 3).forEach(m => {
             toast.custom((t) => (
-              <div onClick={() => { toast.dismiss(t.id); navigate(m.lead_id ? `/leads?open=${m.lead_id}` : '/inbox') }}
+              <div onClick={() => { toast.dismiss(t.id); navigate(m.lead_id ? `/leads?open=${m.lead_id}&_=${Date.now()}` : '/inbox') }}
                 className="cursor-pointer max-w-sm bg-white shadow-lg rounded-xl border-l-4 border-violet-500 p-3">
                 <div className="text-sm font-semibold text-gray-900">{m.channel === 'viber' ? '💜 Νέο Viber' : '✉️ Νέο email'} — {m.name}</div>
                 {m.program && <div className="text-[11px] text-violet-700 font-medium">{m.program}{m.lead_count > 1 ? ` · +${m.lead_count - 1} ακόμα lead` : ''}</div>}

@@ -1310,7 +1310,7 @@ export default function Leads() {
       setFilters(f => ({ ...f, client_of: Number(openParam), status: '' }))
       setExpandedId(Number(openParam))
     }
-  }, [openParam]) // eslint-disable-line
+  }, [openParam, searchParams.get('_')]) // eslint-disable-line
   useEffect(() => { loadOptions() }, [loadOptions])
   // Silently fix assigned_name/agent_id mismatches on page load (admin only)
   useEffect(() => { if (getAuth()?.user?.role === 'admin') normalizeConsultants().catch(() => {}) }, [])
