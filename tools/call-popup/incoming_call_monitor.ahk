@@ -128,7 +128,8 @@ BuildGui(phone, resp, loading)
     Gui, Call:Font, s17 Bold cFFFFFF, Segoe UI
     Gui, Call:Add, Text, x16 y28 w360 BackgroundTrans, %phone%
     Gui, Call:Font, s14 Norm cFFFFFF, Segoe UI
-    Gui, Call:Add, Text, x400 y6 w30 h28 Center BackgroundTrans +0x100 gCallClose, % U("\u00D7")
+    Gui, Call:Font, s11 Bold cBlack, Segoe UI
+    Gui, Call:Add, Button, x396 y8 w32 h28 gCallClose, X
     y := 84
 
     cases := []
@@ -227,6 +228,9 @@ BuildGui(phone, resp, loading)
         }
     }
     px := A_ScreenWidth - 470
+    Gui, Call:Font, s9 Norm cBlack, Segoe UI
+    Gui, Call:Add, Button, x16 y%y% w408 h30 gCallClose, % U("\u039A\u03BB\u03B5\u03AF\u03C3\u03B9\u03BC\u03BF")
+    y += 38
     h := y + 8
     Gui, Call:Show, x%px% y60 w440 h%h% NoActivate, i-Mentor
     SetTimer, CallClose, -90000
