@@ -259,6 +259,30 @@ def _map_row(row: List[str], cfg: CMLeadSheetConfig, header: List[str], users: l
     return lead_kwargs
 
 
+
+def _enforce_program_rules(db, lead, log_prefix="[leads-sync]"):
+    """Sheet rows carry a free-text 'responsible' that ignores the assignment rules.
+    If the program HAS rules and the sheet's consultant is not one of them, pick by rule instead."""
+    try:
+        from routes.cm_lead_assignment import pick_consultant_from_rules, _rule_consultants
+        from models_cases import CMLeadComment
+        prog = lead.program
+        allowed = _rule_consultants(db).get(prog)
+        if not allowed:
+            return
+        if lead.assigned_agent_id in allowed:
+            return
+        old = lead.assigned_name or "—"
+        u = pick_consultant_from_rules(prog, db)
+        if not u:
+            return
+        lead.assigned_agent_id, lead.assigned_name = u.id, u.full_name
+        lead.auto_assigned_at = datetime.utcnow()
+        db.add(CMLeadComment(lead_id=lead.id, author_name="Αυτόματη ανάθεση",
+               content=f"Import από Google Sheet: το sheet όριζε «{old}», που δεν ανήκει στους συμβούλους του κανόνα «{prog}» → ανατέθηκε στον/στην {u.full_name}."))
+    except Exception as exc:
+        log.warning("%s enforce rules failed: %s", log_prefix, exc)
+
 # ── Core sync ───────────────────────────────────────────────────────────────
 
 def _sync_config(db: Session, cfg: CMLeadSheetConfig, dry_run: bool = False, refresh: bool = False) -> dict:
@@ -366,6 +390,8 @@ def _sync_config(db: Session, cfg: CMLeadSheetConfig, dry_run: bool = False, ref
             lead = existing_objs[ref]
             for f in REFRESH_FIELDS:
                 if f in kwargs:
+                    if f in ("assigned_name", "assigned_agent_id") and lead.auto_assigned_at:
+                        continue   # assigned by the rules → the sheet must not undo it
                     setattr(lead, f, kwargs[f])
             lead.status = status
             updated += 1
@@ -412,6 +438,13 @@ def _sync_config(db: Session, cfg: CMLeadSheetConfig, dry_run: bool = False, ref
     if not dry_run:
         cfg.last_row_num = max_row
         cfg.last_sync_at = datetime.utcnow()
+        db.commit()
+
+    # New leads: the sheet's free-text consultant must not bypass the assignment rules
+    if not dry_run and created_leads:
+        for lead in created_leads:
+            if lead.id:
+                _enforce_program_rules(db, lead)
         db.commit()
 
     # Auto-cancel ΜΙΚΡΟΠΙΣΤΩΣΕΙΣ leads that fail eligibility
