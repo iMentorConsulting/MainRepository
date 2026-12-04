@@ -64,6 +64,17 @@ export default function SettingsPage() {
   // LEADER programs: list + apply Ερμής instruction files (docs/leader-instructions).
   const [leaderOut, setLeaderOut] = useState<string>('')
   const [leaderBusy, setLeaderBusy] = useState(false)
+  const [dbSyncOut, setDbSyncOut] = useState('')
+  const [dbSyncBusy, setDbSyncBusy] = useState(false)
+  async function runDbSync() {
+    setDbSyncBusy(true); setDbSyncOut('')
+    try {
+      const res = await fetch('/api/admin/db-sync', { method: 'POST' })
+      const d = await res.json().catch(() => ({}))
+      setDbSyncOut(res.ok ? `${d.ok ? 'ΕΤΟΙΜΟ — όλα εντάξει.' : 'Υπήρξαν σφάλματα:'}\n${(d.results || []).join('\n')}` : (d.error || 'Σφάλμα'))
+    } catch { setDbSyncOut('Σφάλμα δικτύου') }
+    setDbSyncBusy(false)
+  }
   async function leaderCall(kind: 'list' | 'dry' | 'apply') {
     if (kind === 'apply' && !window.confirm('Εφαρμογή των οδηγιών LEADER στα προγράμματα;')) return
     setLeaderBusy(true)
@@ -367,6 +378,15 @@ export default function SettingsPage() {
         </CardContent>
       </Card>
       )}
+
+      {session?.user?.role === 'ADMIN' && <Card>
+        <CardHeader><CardTitle className="flex items-center gap-2"><ListChecks size={18} />Ενημέρωση βάσης για νέες λειτουργίες</CardTitle></CardHeader>
+        <CardContent className="space-y-3">
+          <p className="text-sm text-gray-500">Δημιουργεί τα νέα πεδία/πίνακες (έγγραφα LEADER, ξεχωριστό % υλοποίησης, «υπό ίδρυση»). Μόνο προσθέτει, δεν σβήνει τίποτα, και μπορεί να πατηθεί με ασφάλεια όσες φορές θέλετε.</p>
+          <Button onClick={runDbSync} disabled={dbSyncBusy}>{dbSyncBusy ? 'Εκτέλεση…' : 'Ενημέρωση βάσης'}</Button>
+          {dbSyncOut && <pre className="text-xs bg-gray-50 border rounded-lg p-3 overflow-auto max-h-60 whitespace-pre-wrap">{dbSyncOut}</pre>}
+        </CardContent>
+      </Card>}
 
       {session?.user?.role === 'ADMIN' && <Card>
         <CardHeader>
