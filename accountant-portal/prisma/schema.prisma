@@ -1695,3 +1695,28 @@ model MicrocreditsBusinessPlan {
 
   @@index([businessId, programId])
 }
+
+// ─── LEADER Google Sheet integration ───────────────────────────────────────────
+// PDF preliminary evaluation pushed by the consultants' LEADER Google Sheet.
+// Keyed by ΑΦΜ (not businessId) so it can arrive before the Business exists.
+// `id` is the document_id returned to the Sheet and used in the deep link
+// /leader/continue?afm=…&document_id=… and in the offer.sent webhook.
+model LeaderEvaluationDocument {
+  id               String    @id @default(cuid())
+  afm              String
+  service          String    // exact Program.title
+  programId        String?
+  programSelection String?   // full LEADER + sub-intervention selection text from the Sheet
+  fileName         String
+  sizeBytes        Int
+  data             Bytes
+  idempotencyKey   String    @unique
+  receivedAt       DateTime  @default(now())
+  lastOfferId      String?
+  lastSentAt       DateTime?
+  lastSentTo       String?
+  lastSentBy       String?
+  webhookStatus    String?   // "ok" | "failed: …" for the last offer.sent webhook
+
+  @@index([afm])
+}

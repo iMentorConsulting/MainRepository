@@ -54,28 +54,41 @@ function getGmailClient() {
   return google.gmail({ version: 'v1', auth })
 }
 
-function buildRawEmail(to: string, subject: string, html: string): string {
-  const headers = [
+function buildRawEmail(to: string, subject: string, html: string, attachments?: EmailAttachment[]): string {
+  const base = [
     `From: iMentor Consulting <${fromAddress}>`,
     `To: ${to}`,
     `Subject: =?utf-8?B?${Buffer.from(subject, 'utf-8').toString('base64')}?=`,
     'MIME-Version: 1.0',
-    'Content-Type: text/html; charset="UTF-8"',
-    'Content-Transfer-Encoding: base64',
-  ].join('\r\n')
-  const body = Buffer.from(html, 'utf-8').toString('base64')
-  const message = `${headers}\r\n\r\n${body}`
+  ]
+  const wrap = (b64: string) => b64.replace(/(.{76})/g, '$1\r\n')
+  let message: string
+  if (attachments && attachments.length > 0) {
+    const boundary = `imentor_${Date.now().toString(36)}_${Math.random().toString(36).slice(2)}`
+    const parts = [
+      `--${boundary}\r\nContent-Type: text/html; charset="UTF-8"\r\nContent-Transfer-Encoding: base64\r\n\r\n${wrap(Buffer.from(html, 'utf-8').toString('base64'))}`,
+      ...attachments.map(a => {
+        const encName = `=?utf-8?B?${Buffer.from(a.filename, 'utf-8').toString('base64')}?=`
+        return `--${boundary}\r\nContent-Type: ${a.contentType}; name="${encName}"\r\nContent-Disposition: attachment; filename="${encName}"\r\nContent-Transfer-Encoding: base64\r\n\r\n${wrap(a.content.toString('base64'))}`
+      }),
+      `--${boundary}--`,
+    ]
+    message = `${[...base, `Content-Type: multipart/mixed; boundary="${boundary}"`].join('\r\n')}\r\n\r\n${parts.join('\r\n')}`
+  } else {
+    const headers = [...base, 'Content-Type: text/html; charset="UTF-8"', 'Content-Transfer-Encoding: base64'].join('\r\n')
+    message = `${headers}\r\n\r\n${Buffer.from(html, 'utf-8').toString('base64')}`
+  }
   return Buffer.from(message).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 }
 
-async function sendViaGmailApi(to: string, subject: string, html: string): Promise<boolean> {
+async function sendViaGmailApi(to: string, subject: string, html: string, attachments?: EmailAttachment[]): Promise<boolean> {
   const gmail = getGmailClient()
   if (!gmail) return false
   try {
     console.log(`[Email] Sending to ${to} via Gmail API as ${smtpUser}`)
     await gmail.users.messages.send({
       userId: 'me',
-      requestBody: { raw: buildRawEmail(to, subject, html) },
+      requestBody: { raw: buildRawEmail(to, subject, html, attachments) },
     })
     console.log(`[Email] Sent to ${to} via Gmail API`)
     return true
@@ -103,10 +116,17 @@ const transporter = nodemailer.createTransport({
   socketTimeout: 20000,
 } as any)
 
+export interface EmailAttachment {
+  filename: string
+  content: Buffer
+  contentType: string
+}
+
 interface EmailData {
   to: string
   subject: string
   html: string
+  attachments?: EmailAttachment[]
 }
 
 // Every email template in this codebase returns a bare HTML fragment (a
@@ -183,7 +203,7 @@ export async function sendEmail(data: EmailData): Promise<boolean> {
   const html = wrapEmailDocument(await withContactFooter(data.html))
 
   if (googleServiceAccountJson) {
-    return sendViaGmailApi(data.to, data.subject, html)
+    return sendViaGmailApi(data.to, data.subject, html, data.attachments)
   }
 
   if (!smtpUser || !smtpPass) {
@@ -197,6 +217,7 @@ export async function sendEmail(data: EmailData): Promise<boolean> {
       to: data.to,
       subject: data.subject,
       html,
+      ...(data.attachments?.length ? { attachments: data.attachments } : {}),
     })
     console.log(`[Email] Sent to ${data.to}`)
     return true

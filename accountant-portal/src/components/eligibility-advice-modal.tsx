@@ -22,6 +22,8 @@ interface EligibilityAdviceModalProps {
   // /api/gemi/businesses/[id]/eligibility-advice, for an unclaimed ΓΕΜΗ
   // lead (GemiLookup/GemiProgramMatch/GemiMatchToken).
   kind?: 'business' | 'gemi'
+  // LEADER Sheet flow: stored evaluation PDF to attach (business kind only)
+  leaderDocumentId?: string
   onClose: () => void
   onSent?: () => void
 }
@@ -32,7 +34,7 @@ type ErmisChatMsg = { role: 'user' | 'assistant'; text: string }
 // worth, here's what to do next" email — asks the prospect to reply with
 // their own investment idea, a rough cost estimate, and any questions. See
 // src/lib/eligibility-advice-email.ts.
-export function EligibilityAdviceModal({ businessId, programId, programTitle, businessHasEmail, kind = 'business', onClose, onSent }: EligibilityAdviceModalProps) {
+export function EligibilityAdviceModal({ businessId, programId, programTitle, businessHasEmail, kind = 'business', leaderDocumentId, onClose, onSent }: EligibilityAdviceModalProps) {
   const endpoint = kind === 'gemi'
     ? `/api/gemi/businesses/${businessId}/eligibility-advice`
     : `/api/businesses/${businessId}/eligibility-advice`
@@ -43,6 +45,7 @@ export function EligibilityAdviceModal({ businessId, programId, programTitle, bu
   const [cmSync, setCmSync] = useState<CmSyncValue>(CM_SYNC_DEFAULT)
   const [cmSyncResult, setCmSyncResult] = useState<{ delivered: boolean; found?: boolean; created?: boolean } | null>(null)
   const [claimed, setClaimed] = useState(false)
+  const [leaderWebhook, setLeaderWebhook] = useState<{ ok: boolean; error?: string } | null>(null)
   const [error, setError] = useState('')
   const [customMessage, setCustomMessage] = useState('')
   const [includeErmisAmount, setIncludeErmisAmount] = useState(true)
@@ -75,7 +78,7 @@ export function EligibilityAdviceModal({ businessId, programId, programTitle, bu
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          programId, send: false, customMessage: message || undefined, includeErmisAmount: includeAmount,
+          programId, leaderDocumentId, send: false, customMessage: message || undefined, includeErmisAmount: includeAmount,
           investmentAmount: invAmount ? Number(invAmount) : undefined,
           questions: questions.map(q => q.trim()).filter(Boolean),
         }),
@@ -107,7 +110,7 @@ export function EligibilityAdviceModal({ businessId, programId, programTitle, bu
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          programId, send: true, customMessage: customMessage || undefined, includeErmisAmount,
+          programId, leaderDocumentId, send: true, customMessage: customMessage || undefined, includeErmisAmount,
           investmentAmount: investmentAmount ? Number(investmentAmount) : undefined,
           questions: questions.map(q => q.trim()).filter(Boolean),
           cmNotify: cmSync.notify, cmLeadStatus: cmSync.leadStatus || undefined, cmReminderDate: cmSync.reminderDate || undefined, cmCreateIfMissing: cmSync.createIfMissing,
@@ -118,6 +121,7 @@ export function EligibilityAdviceModal({ businessId, programId, programTitle, bu
         setSent(true)
         setCmSyncResult(data.cmSync ?? null)
         setClaimed(!!data.claimed)
+        setLeaderWebhook(data.leaderWebhook ?? null)
         onSent?.()
       } else {
         setError(data.error || 'Η αποστολή απέτυχε.')
@@ -145,6 +149,10 @@ export function EligibilityAdviceModal({ businessId, programId, programTitle, bu
             <div className="space-y-2">
               <p className="text-sm text-emerald-700 flex items-center gap-1.5"><CheckCircle2 size={16} /> Το email εστάλη.</p>
               {claimed && <p className="text-xs text-indigo-700">✔️ Η επιχείρηση ανακτήθηκε αυτόματα και μετατράπηκε σε κανονικό πελάτη (δεν είναι πλέον ΓΕΜΗ lead).</p>}
+              {leaderDocumentId && <p className="text-xs text-gray-700">📎 Η ανάλυση PDF επισυνάφθηκε στο email.</p>}
+              {leaderWebhook && (leaderWebhook.ok
+                ? <p className="text-xs text-emerald-700">✔️ Ενημερώθηκε το Google Sheet (ΑΠΕΣΤΑΛΗ).</p>
+                : <p className="text-xs text-amber-700">⚠️ Το email εστάλη, αλλά το Google Sheet δεν ενημερώθηκε: {leaderWebhook.error}</p>)}
               <CmSyncResult cmSync={cmSyncResult} />
               <button onClick={onClose} className="text-sm text-indigo-600 hover:underline">Κλείσιμο</button>
             </div>

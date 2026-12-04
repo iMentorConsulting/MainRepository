@@ -16,6 +16,7 @@ import { NewBusinessProgramPicker, useNewBusinessPrograms } from '@/components/n
 import { MicrocreditsBusinessPlanModal } from '@/components/microcredits-business-plan-modal'
 import { AgreementModal } from '@/components/agreement-modal'
 import { EligibilityAdviceModal } from '@/components/eligibility-advice-modal'
+import { LeaderEvaluationsCard, type LeaderDoc } from '@/components/businesses/leader-evaluations-card'
 import { ArrowLeft, Mail, Phone, MapPin, Calendar, Edit, Send, Trash2, X as XIcon, Plus, Printer, ClipboardList, Scale, Gavel, Database, Calculator, FileText, Lightbulb } from 'lucide-react'
 import { NewCaseModal } from '@/components/cases/new-case-modal'
 import { useRouter } from 'next/navigation'
@@ -97,6 +98,9 @@ export default function BusinessDetailPage() {
   const [businessPlanProgramId, setBusinessPlanProgramId] = useState<string | null>(null)
   const [agreementProgram, setAgreementProgram] = useState<{ id: string; title: string } | null>(null)
   const [adviceProgram, setAdviceProgram] = useState<{ id: string; title: string } | null>(null)
+  const [leaderAdvice, setLeaderAdvice] = useState<{ docId: string; programId: string; title: string } | null>(null)
+  const [leaderReload, setLeaderReload] = useState(0)
+  const [leaderHighlight, setLeaderHighlight] = useState<string | null>(null)
   // ?newCase=1 opens the assignment dialog immediately (e.g. arriving from a GEMI business)
   const [newCase, setNewCase] = useState(
     typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('newCase') === '1'
@@ -131,6 +135,20 @@ export default function BusinessDetailPage() {
     fetch('/api/admin/tags')
       .then(r => r.json())
       .then(data => setTagOptions(Array.isArray(data) ? data.filter((t: any) => t.active) : []))
+      .catch(() => {})
+  }, [id])
+
+  // Deep link from the LEADER Sheet: /businesses/[id]?leaderDoc=DOCUMENT_ID → open the email modal
+  useEffect(() => {
+    const docId = new URLSearchParams(window.location.search).get('leaderDoc')
+    if (!docId) return
+    setLeaderHighlight(docId)
+    fetch(`/api/businesses/${id}/leader-evaluations`)
+      .then(r => r.json())
+      .then(d => {
+        const doc = (d.documents || []).find((x: LeaderDoc) => x.id === docId)
+        if (doc?.programId) setLeaderAdvice({ docId: doc.id, programId: doc.programId, title: doc.service })
+      })
       .catch(() => {})
   }, [id])
 
@@ -388,6 +406,25 @@ export default function BusinessDetailPage() {
           onClose={() => setAdviceProgram(null)}
         />
       )}
+
+      {leaderAdvice && (
+        <EligibilityAdviceModal
+          businessId={business.id}
+          programId={leaderAdvice.programId}
+          programTitle={leaderAdvice.title}
+          leaderDocumentId={leaderAdvice.docId}
+          businessHasEmail={!!business.email}
+          onClose={() => setLeaderAdvice(null)}
+          onSent={() => setLeaderReload(n => n + 1)}
+        />
+      )}
+
+      <LeaderEvaluationsCard
+        businessId={business.id}
+        reloadKey={leaderReload}
+        highlightId={leaderHighlight}
+        onSend={d => d.programId && setLeaderAdvice({ docId: d.id, programId: d.programId, title: d.service })}
+      />
 
       <NewCaseModal
         open={newCase}
