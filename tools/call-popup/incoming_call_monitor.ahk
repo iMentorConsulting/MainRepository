@@ -106,7 +106,6 @@ Gui, Call:Destroy
 return
 
 NewLead:
-global CM_BASE, CM_KEY, curPhone
 u := HttpPost(CM_BASE . "/api/cm/calls/create-lead-text?number=" . curPhone, CM_KEY)
 if (u != "")
     Run, %u%
