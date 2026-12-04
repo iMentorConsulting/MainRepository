@@ -23,6 +23,7 @@ export default function IncomeForm({ record, onSave, onCancel, isDuplicate = fal
 
   // Agreement state
   const [customerAgreements, setCustomerAgreements] = useState([]);
+  const [linkedSA, setLinkedSA] = useState(null);
   const [loadingAgreements, setLoadingAgreements] = useState(false);
   const [selectedAgreementId, setSelectedAgreementId] = useState(record?.service_agreement_id ? String(record.service_agreement_id) : '');
   const [showNewAgreementForm, setShowNewAgreementForm] = useState(false);
@@ -58,6 +59,15 @@ export default function IncomeForm({ record, onSave, onCancel, isDuplicate = fal
 
 
 
+
+  // On mount for edit records: load the already-linked SA by ID so it always appears in the dropdown
+  useEffect(() => {
+    if (record?.service_agreement_id) {
+      api.get(`/service-agreements/${record.service_agreement_id}`)
+        .then(r => setLinkedSA(r.data))
+        .catch(() => {});
+    }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Load agreements when customer_name changes
   const customerName = watch('customer_name');
@@ -372,7 +382,8 @@ export default function IncomeForm({ record, onSave, onCancel, isDuplicate = fal
                     setSelectedAgreementId('');
                   } else {
                     setShowNewAgreementForm(false);
-                    const sa = customerAgreements.find(a => String(a.id) === e.target.value);
+                    const allSAs = linkedSA && !customerAgreements.find(a => a.id === linkedSA.id) ? [linkedSA, ...customerAgreements] : customerAgreements;
+                    const sa = allSAs.find(a => String(a.id) === e.target.value);
                     setSelectedAgreementId(e.target.value);
                     setValue('service_agreement_id', e.target.value);
                     if (sa) {
@@ -385,7 +396,7 @@ export default function IncomeForm({ record, onSave, onCancel, isDuplicate = fal
               >
                 <option value="">— Επιλέξτε Συμφωνία —</option>
                 <option value="__new__">➕ Νέα Συμφωνία</option>
-                {customerAgreements.map(a => (
+                {[...(linkedSA && !customerAgreements.find(a => a.id === linkedSA.id) ? [linkedSA] : []), ...customerAgreements].map(a => (
                   <option key={a.id} value={String(a.id)}>
                     {a.service_type || 'Χωρίς τύπο'} · {a.status} · {a.amount_application ? Number(a.amount_application).toLocaleString('el-GR') + '€' : '—'}
                   </option>
