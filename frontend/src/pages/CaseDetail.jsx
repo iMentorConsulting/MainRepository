@@ -10,6 +10,7 @@ import PendingItemsTab from '../components/PendingItemsTab'
 import ModificationsTab from '../components/ModificationsTab'
 import AnakainizwTab from './AnakainizwTab'
 import DypaHiringTab from './DypaHiringTab'
+import CallsPanel from '../components/CallsPanel'
 import DocChecklistTab from '../components/DocChecklistTab'
 import {
   ArrowLeftIcon,
@@ -78,15 +79,16 @@ const BASE_TABS = [
   'Tasks',
   'Τροποποιήσεις',
   'Μηνύματα',
+  'Κλήσεις',
   'Έγγραφα',
   'Προϋπολογισμός',
   'Portal',
 ]
 const getTabs = (programCategory) => {
   if (programCategory === 'ΑΝΑΚΑΙΝΙΖΩ')
-    return ['Επισκόπηση', 'Ανακαινίζω', 'Εκκρεμότητες', 'Tasks', 'Τροποποιήσεις', 'Μηνύματα', 'Έγγραφα', 'Προϋπολογισμός', 'Portal']
+    return ['Επισκόπηση', 'Ανακαινίζω', 'Εκκρεμότητες', 'Tasks', 'Τροποποιήσεις', 'Μηνύματα', 'Κλήσεις', 'Έγγραφα', 'Προϋπολογισμός', 'Portal']
   if (programCategory === 'ΔΥΠΑ-ΠΡΟΣΛΗΨΗΣ')
-    return ['Επισκόπηση', 'ΔΥΠΑ Πρόσληψη', 'Εκκρεμότητες', 'Tasks', 'Τροποποιήσεις', 'Μηνύματα', 'Έγγραφα', 'Προϋπολογισμός', 'Portal']
+    return ['Επισκόπηση', 'ΔΥΠΑ Πρόσληψη', 'Εκκρεμότητες', 'Tasks', 'Τροποποιήσεις', 'Μηνύματα', 'Κλήσεις', 'Έγγραφα', 'Προϋπολογισμός', 'Portal']
   return BASE_TABS
 }
 
@@ -1494,6 +1496,7 @@ export default function CaseDetail() {
         {activeTab === 'ΔΥΠΑ Πρόσληψη' && <DypaHiringTab caseId={id} />}
         {activeTab === 'Τροποποιήσεις' && <ModificationsTab caseId={id} caseData={caseData} onRefresh={load} />}
         {activeTab === 'Μηνύματα' && <MessagesTab caseId={id} caseData={caseData} onRefresh={load} />}
+        {activeTab === 'Κλήσεις' && <CallsPanel caseId={Number(id)} />}
         {activeTab === 'Έγγραφα' && <DocumentsTab caseId={id} caseData={caseData} onRefresh={load} />}
         {activeTab === 'Προϋπολογισμός' && <BudgetTab caseId={id} caseData={caseData} onRefresh={load} />}
         {activeTab === 'Portal' && <PortalTab caseData={caseData} onRefresh={load} />}

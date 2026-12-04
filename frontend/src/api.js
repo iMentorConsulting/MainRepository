@@ -423,3 +423,7 @@ export const getCallKey = () => api.get('/api/cm/calls/my-key').then(r => r.data
 export const regenerateCallKey = () => api.post('/api/cm/calls/my-key/regenerate').then(r => r.data)
 export const lookupCallNumber = (number) => api.get('/api/cm/calls/lookup', { params: { number } }).then(r => r.data)
 export const getRecentCalls = () => api.get('/api/cm/calls/recent').then(r => r.data)
+export const getCallsForLead = (id) => api.get(`/api/cm/calls/for-lead/${id}`).then(r => r.data)
+export const getCallsForCase = (id) => api.get(`/api/cm/calls/for-case/${id}`).then(r => r.data)
+export const updateCallEvent = (id, data) => api.put(`/api/cm/calls/event/${id}`, data).then(r => r.data)
+export const addManualCall = (data) => api.post('/api/cm/calls/manual', data).then(r => r.data)

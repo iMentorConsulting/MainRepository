@@ -17,6 +17,7 @@ import {
 import toast from 'react-hot-toast'
 import { Link, useSearchParams } from 'react-router-dom'
 import LeadComms from '../components/LeadComms'
+import CallsPanel from '../components/CallsPanel'
 import { useInbox } from '../inboxStore'
 
 export const LEAD_STATUSES = ['NEW LEAD', 'WORKED', 'CALL', 'HOT', 'ACTIVE', 'DEAL', 'CANCEL']
@@ -1123,6 +1124,9 @@ function ExpandedRow({ lead, colSpan, onChanged, onConvert, onErmis, onSend, pro
 
         {/* Omni-channel: Viber (Chatwoot) + Gmail timeline */}
         <LeadComms leadId={lead.id} autoOpen={autoOpenComms} />
+
+        {/* Calls (shared by every lead/case of the same client) */}
+        <CallsPanel leadId={lead.id} leadStatus={lead.status} compact onLeadChanged={onChanged} />
 
         {/* ΕΡΜΗΣ transcript — structured (from webhook) or fallback summary from LOGISTIS notes */}
         {(full?.ermis_transcript || (!full?.ermis_status && (full?.source || '').toUpperCase().startsWith('LOGISTIS') && full?.notes)) && (

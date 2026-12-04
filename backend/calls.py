@@ -10,7 +10,7 @@ has priority; unknown numbers can be turned into a lead with one call."""
 import os
 import re
 import secrets
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException
@@ -79,7 +79,9 @@ def lookup(db: Session, number: str) -> dict:
     for l in open_first:
         out["leads"].append({
             "type": "lead", "id": l.id, "name": l.name, "program": l.program, "status": l.status,
-            "score": l.score, "agent": l.assigned_name, "afm": l.afm,
+            "score": l.score,
+            "agent": ((l.assigned_agent.full_name if getattr(l, "assigned_agent", None) else None) or l.assigned_name),
+            "afm": l.afm,
             "url": f"{base}/leads?open={l.id}",
         })
     out["primary"] = (out["cases"] or out["leads"] or [None])[0]
@@ -105,6 +107,10 @@ def _process(db: Session, user: CMUser, number: str, direction: str = "in") -> d
             source="softphone", matched=(pr["type"] if pr else "none"),
             case_id=pr["id"] if pr and pr["type"] == "case" else None,
             lead_id=(res["leads"][0]["id"] if res["leads"] else None)))
+        if direction != "out" and res["leads"]:
+            # a client who just phoned us is engaged → pauses automatic messages/follow-ups
+            db.query(CMLead).filter(CMLead.id.in_([l["id"] for l in res["leads"]])) \
+              .update({"last_inbound_at": datetime.utcnow()}, synchronize_session=False)
         db.commit()
     res["user"] = user.full_name
     return res
@@ -201,3 +207,163 @@ def recent(limit: int = 30, current_user: CMUser = Depends(get_current_user), db
     rows = q.order_by(CMCallEvent.created_at.desc()).limit(min(limit, 100)).all()
     return [{"id": r.id, "number": r.number, "matched": r.matched, "lead_id": r.lead_id, "case_id": r.case_id,
              "direction": r.direction, "at": r.created_at.isoformat() + "Z"} for r in rows]
+
+
+# ── client call history + notes (CM UI) ──────────────────────────────────────
+
+OUTCOMES = ["interested", "docs", "meeting", "no_answer", "thinking", "not_interested"]
+
+
+def _client_scope(db: Session, lead: Optional[CMLead] = None, case: Optional[CMCase] = None):
+    """Everything that belongs to the same client: phone keys, lead ids, case ids."""
+    keys, afms = set(), set()
+    lead_ids, case_ids = set(), set()
+    if lead:
+        from inbox import client_leads
+        for l in client_leads(db, lead):
+            lead_ids.add(l.id)
+            for ph in (l.phone, l.phone2):
+                if _last10(ph):
+                    keys.add(_last10(ph))
+            if l.afm:
+                afms.add(l.afm)
+    if case:
+        case_ids.add(case.id)
+        if _last10(case.phone):
+            keys.add(_last10(case.phone))
+        if case.afm:
+            afms.add(case.afm)
+        conds = []
+        if keys:
+            conds += [_pn(CMLead.phone).in_(keys), _pn(CMLead.phone2).in_(keys)]
+        if afms:
+            conds.append(CMLead.afm.in_(afms))
+        if conds:
+            for l in db.query(CMLead).filter(or_(*conds)).limit(30).all():
+                lead_ids.add(l.id)
+    # cases of the same client
+    cconds = []
+    if keys:
+        cconds.append(_pn(CMCase.phone).in_(keys))
+    if afms:
+        cconds.append(CMCase.afm.in_(afms))
+    if cconds:
+        for c in db.query(CMCase).filter(or_(*cconds)).limit(30).all():
+            case_ids.add(c.id)
+    return keys, lead_ids, case_ids
+
+
+def _event_dict(e: CMCallEvent, names: dict, me: int) -> dict:
+    return {
+        "id": e.id, "at": e.created_at.isoformat() + "Z", "number": e.number, "direction": e.direction or "in",
+        "source": e.source, "matched": e.matched, "lead_id": e.lead_id, "case_id": e.case_id,
+        "answered": e.answered, "duration_sec": e.duration_sec,
+        "outcome": e.outcome, "note": e.note or "", "noted_by": e.noted_by,
+        "noted_at": e.noted_at.isoformat() + "Z" if e.noted_at else None,
+        "next_action_date": e.next_action_date.isoformat() if e.next_action_date else None,
+        "handled_by": names.get(e.user_id), "mine": e.user_id == me,
+    }
+
+
+def _history(db: Session, keys, lead_ids, case_ids, me: int) -> list:
+    conds = []
+    if keys:
+        conds.append(CMCallEvent.number10.in_(keys))
+    if lead_ids:
+        conds.append(CMCallEvent.lead_id.in_(lead_ids))
+    if case_ids:
+        conds.append(CMCallEvent.case_id.in_(case_ids))
+    if not conds:
+        return []
+    rows = db.query(CMCallEvent).filter(or_(*conds)).order_by(CMCallEvent.created_at.desc()).limit(200).all()
+    uids = {r.user_id for r in rows if r.user_id}
+    names = {u.id: u.full_name for u in db.query(CMUser).filter(CMUser.id.in_(uids)).all()} if uids else {}
+    return [_event_dict(r, names, me) for r in rows]
+
+
+@router.get("/for-lead/{lead_id}")
+def calls_for_lead(lead_id: int, current_user: CMUser = Depends(get_current_user), db: Session = Depends(get_db)):
+    lead = db.query(CMLead).filter(CMLead.id == lead_id).first()
+    if not lead:
+        raise HTTPException(status_code=404, detail="Δεν βρέθηκε")
+    keys, lids, cids = _client_scope(db, lead=lead)
+    return {"calls": _history(db, keys, lids, cids, current_user.id)}
+
+
+@router.get("/for-case/{case_id}")
+def calls_for_case(case_id: int, current_user: CMUser = Depends(get_current_user), db: Session = Depends(get_db)):
+    case = db.query(CMCase).filter(CMCase.id == case_id).first()
+    if not case:
+        raise HTTPException(status_code=404, detail="Δεν βρέθηκε")
+    keys, lids, cids = _client_scope(db, case=case)
+    return {"calls": _history(db, keys, lids, cids, current_user.id)}
+
+
+class NoteIn(BaseModel):
+    note: Optional[str] = None
+    outcome: Optional[str] = None
+    next_action_date: Optional[str] = None     # YYYY-MM-DD or "" to clear
+
+
+def _apply_note(db: Session, e: CMCallEvent, body: NoteIn, user: CMUser) -> None:
+    first_note = not (e.note or "").strip()
+    if body.note is not None:
+        e.note = body.note.strip()[:4000] or None
+    if body.outcome is not None:
+        if body.outcome and body.outcome not in OUTCOMES:
+            raise HTTPException(status_code=400, detail="Μη έγκυρο αποτέλεσμα")
+        e.outcome = body.outcome or None
+    if body.next_action_date is not None:
+        try:
+            e.next_action_date = date.fromisoformat(body.next_action_date) if body.next_action_date else None
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Μη έγκυρη ημερομηνία")
+        if e.next_action_date and e.lead_id:
+            lead = db.query(CMLead).filter(CMLead.id == e.lead_id).first()
+            if lead:
+                lead.next_call_date = e.next_action_date
+    e.noted_by, e.noted_at = user.full_name, datetime.utcnow()
+    if first_note and e.note and e.lead_id:
+        d = "Εισερχόμενη" if (e.direction or "in") == "in" else "Εξερχόμενη"
+        db.add(CMLeadComment(lead_id=e.lead_id, author_name=user.full_name,
+                             content=f"📞 {d} κλήση: {e.note}"[:1000]))
+
+
+@router.put("/event/{event_id}")
+def update_event(event_id: int, body: NoteIn, current_user: CMUser = Depends(get_current_user), db: Session = Depends(get_db)):
+    e = db.query(CMCallEvent).filter(CMCallEvent.id == event_id).first()
+    if not e:
+        raise HTTPException(status_code=404, detail="Δεν βρέθηκε")
+    _apply_note(db, e, body, current_user)
+    db.commit()
+    return {"ok": True}
+
+
+class ManualIn(NoteIn):
+    lead_id: Optional[int] = None
+    case_id: Optional[int] = None
+    direction: Optional[str] = "in"
+
+
+@router.post("/manual")
+def manual_call(body: ManualIn, current_user: CMUser = Depends(get_current_user), db: Session = Depends(get_db)):
+    """A call that did not pass through the softphone script (mobile, etc.) — logged by hand."""
+    number = ""
+    lead = case = None
+    if body.lead_id:
+        lead = db.query(CMLead).filter(CMLead.id == body.lead_id).first()
+        number = (lead.phone if lead else "") or ""
+    if body.case_id:
+        case = db.query(CMCase).filter(CMCase.id == body.case_id).first()
+        number = number or ((case.phone if case else "") or "")
+    if not lead and not case:
+        raise HTTPException(status_code=404, detail="Δεν βρέθηκε")
+    e = CMCallEvent(user_id=current_user.id, number=number or "—", number10=_last10(number),
+                    direction="out" if body.direction == "out" else "in", source="manual",
+                    matched="case" if case else "lead", case_id=case.id if case else None,
+                    lead_id=lead.id if lead else None)
+    db.add(e)
+    db.flush()
+    _apply_note(db, e, body, current_user)
+    db.commit()
+    return {"ok": True, "id": e.id}

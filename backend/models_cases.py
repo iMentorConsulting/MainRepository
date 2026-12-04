@@ -1121,4 +1121,8 @@ class CMCallEvent(Base):
     duration_sec = Column(Integer, nullable=True)
     outcome = Column(String(30), nullable=True)
     external_id = Column(String(120), unique=True, nullable=True)
+    note = Column(Text, nullable=True)
+    noted_by = Column(String(100), nullable=True)
+    noted_at = Column(DateTime, nullable=True)
+    next_action_date = Column(Date, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow, index=True)

@@ -95,18 +95,23 @@ DrawRow(it, ByRef y, color)
     if (StrLen(nm) > 32)
         nm := SubStr(nm, 1, 31) . "..."
     subText := it.prog . "  |  " . it.status
-    if (it.agent != "")
-        subText .= "  |  " . it.agent
+    ag := it.agent
+    if (ag = "")
+        ag := "-"
+    agText := U("\u03A3\u03CD\u03BC\u03B2\u03BF\u03C5\u03BB\u03BF\u03C2: ") . ag
     y2 := y + 22
-    Gui, Call:Add, Text, x16 y%y% w4 h44 Background%color%
+    y3 := y + 40
+    Gui, Call:Add, Text, x16 y%y% w4 h60 Background%color%
     Gui, Call:Font, s10 Bold c1F2937, Segoe UI
     Gui, Call:Add, Text, x28 y%y% w300 h20 BackgroundTrans, %nm%
     Gui, Call:Font, s8 Norm c6B7280, Segoe UI
-    Gui, Call:Add, Text, x28 y%y2% w300 h20 BackgroundTrans, %subText%
+    Gui, Call:Add, Text, x28 y%y2% w300 h18 BackgroundTrans, %subText%
+    Gui, Call:Font, s9 Bold c1E3A5F, Segoe UI
+    Gui, Call:Add, Text, x28 y%y3% w300 h20 BackgroundTrans, %agText%
     Gui, Call:Font, s9 Norm cBlack, Segoe UI
-    Gui, Call:Add, Button, x336 y%y% w88 h44 gOpenItem HwndhBtn, % U("\u0386\u03BD\u03BF\u03B9\u03B3\u03BC\u03B1")
+    Gui, Call:Add, Button, x336 y%y% w88 h60 gOpenItem HwndhBtn, % U("\u0386\u03BD\u03BF\u03B9\u03B3\u03BC\u03B1")
     urlByHwnd[hBtn + 0] := it.url
-    y += 54
+    y += 70
 }
 
 BuildGui(phone, resp, loading)
