@@ -30,6 +30,22 @@ const STATEMENTS: string[] = [
   )`,
   `CREATE UNIQUE INDEX IF NOT EXISTS "LeaderEvaluationDocument_idempotencyKey_key" ON "LeaderEvaluationDocument"("idempotencyKey")`,
   `CREATE INDEX IF NOT EXISTS "LeaderEvaluationDocument_afm_idx" ON "LeaderEvaluationDocument"("afm")`,
+  `CREATE TABLE IF NOT EXISTS "LeaderAssessment" (
+    "id" TEXT NOT NULL,
+    "afm" TEXT NOT NULL,
+    "programId" TEXT NOT NULL,
+    "businessId" TEXT,
+    "subintervention" TEXT,
+    "priority" TEXT,
+    "summary" TEXT,
+    "result" JSONB NOT NULL,
+    "source" TEXT,
+    "idempotencyKey" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "LeaderAssessment_pkey" PRIMARY KEY ("id")
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS "LeaderAssessment_idempotencyKey_key" ON "LeaderAssessment"("idempotencyKey")`,
+  `CREATE INDEX IF NOT EXISTS "LeaderAssessment_afm_programId_idx" ON "LeaderAssessment"("afm", "programId")`,
 ]
 
 export async function POST() {

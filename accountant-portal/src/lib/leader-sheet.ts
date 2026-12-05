@@ -21,6 +21,35 @@ export function checkLeaderSheetToken(request: Request): boolean {
   return !!m && timingSafeEqualStr(m[1].trim(), expected)
 }
 
+// Separate, limited token for the external LEADER AI evaluation service
+// (business lookup, LEADER program list, assessment write). It does NOT
+// authorise the Sheet endpoints (PDF intake).
+export function checkLeaderAiToken(request: Request): boolean {
+  const expected = process.env.LEADER_AI_API_TOKEN
+  if (!expected || expected.length < 16) return false
+  const m = /^Bearer\s+(.+)$/i.exec((request.headers.get('authorization') || '').trim())
+  return !!m && timingSafeEqualStr(m[1].trim(), expected)
+}
+
+// Simple in-memory fixed-window rate limiter (per server instance).
+const rlBuckets = new Map<string, { start: number; count: number }>()
+export function rateLimit(key: string, limit: number, windowMs = 60_000): { ok: boolean; retryAfter: number } {
+  const now = Date.now()
+  const b = rlBuckets.get(key)
+  if (!b || now - b.start >= windowMs) {
+    rlBuckets.set(key, { start: now, count: 1 })
+    if (rlBuckets.size > 1000) { rlBuckets.forEach((v, k) => { if (now - v.start >= windowMs) rlBuckets.delete(k) }) }
+    return { ok: true, retryAfter: 0 }
+  }
+  b.count++
+  return b.count <= limit ? { ok: true, retryAfter: 0 } : { ok: false, retryAfter: Math.max(1, Math.ceil((b.start + windowMs - now) / 1000)) }
+}
+export function tooManyRequests(retryAfter: number) {
+  return new Response(JSON.stringify({ ok: false, error: 'Υπέρβαση ορίου κλήσεων', retry_after_seconds: retryAfter }), {
+    status: 429, headers: { 'Content-Type': 'application/json', 'Retry-After': String(retryAfter) },
+  })
+}
+
 // ISO 8601 with Athens offset, e.g. 2026-12-04T10:30:00+02:00
 export function athensIso(d: Date): string {
   const parts = new Intl.DateTimeFormat('en-GB', {

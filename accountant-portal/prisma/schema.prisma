@@ -1720,3 +1720,21 @@ model LeaderEvaluationDocument {
 
   @@index([afm])
 }
+
+// Assessment produced by the external LEADER AI evaluation service, one record
+// per submission, keyed by ΑΦΜ + program (separate from ProgramMatch).
+model LeaderAssessment {
+  id             String   @id @default(cuid())
+  afm            String
+  programId      String
+  businessId     String?
+  subintervention String?
+  priority       String?  // A | B | C | PENDING | INELIGIBLE
+  summary        String?  @db.Text
+  result         Json
+  source         String?
+  idempotencyKey String?  @unique
+  createdAt      DateTime @default(now())
+
+  @@index([afm, programId])
+}
